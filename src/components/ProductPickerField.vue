@@ -32,9 +32,8 @@ const props = defineProps<{
   hasMore?: boolean;
   /** remote 分页：加载中 */
   loadingMore?: boolean;
-  /** IKTWMM 官方库导入形态：行内 meta 显条码+建议零售价（夜主档导入弹窗）；
-   *  缺省维持现价/单价口径，已接入五处不受影响 */
-  meta?: "official";
+  /** 校区商品导入展示条码、日常售价与共享仓可用量。 */
+  meta?: "campus";
   modelValue: string | Record<string, number>;
 }>();
 const emit = defineEmits<{
@@ -135,13 +134,8 @@ function unitText(p: ProductPickerItem): string {
   const per = p.unitsPerCase ?? 1;
   return per > 1 ? ` · 1 件=${per}${p.retailUnit || "个"}` : "";
 }
-/** IKTWMM 官方库候选行 meta：条码+售价+成本价（道哥 2026-11-09 改）；
- *  成本口径同 showCost 的 costOf，无 cost.read（接口已剥字段）或未录不显示 */
-function officialMetaText(p: ProductPickerItem): string {
-  const cost = costOf(p);
-  return `条码 ${p.barcode || "无"} · 售价 ¥${fenToYuan(p.price)}${
-    cost == null ? "" : ` · 成本 ¥${fenToYuan(cost)}`
-  }`;
+function campusMetaText(p: ProductPickerItem): string {
+  return `条码 ${p.barcode || "无"} · 日常售价 ¥${fenToYuan(p.price)} · 共享仓可用 ${p.availableStock ?? 0}`;
 }
 </script>
 
@@ -174,10 +168,7 @@ function officialMetaText(p: ProductPickerItem): string {
           <img v-if="p.image" :src="p.image" alt="" />
           <span v-else class="pp-item__ph"></span>
           <span class="pp-item__name">{{ p.name }}</span>
-          <span v-if="meta === 'official'" class="pp-item__meta">{{
-            officialMetaText(p)
-          }}</span>
-          <span v-else class="pp-item__meta"
+          <span class="pp-item__meta"
             >现价 ¥{{ fenToYuan(p.price)
             }}<template v-if="showCost">{{ costText(p) }}</template
             > · {{ stockLabel || '可售' }} {{ p.availableStock ?? p.stock ?? 0 }}</span
@@ -197,9 +188,13 @@ function officialMetaText(p: ProductPickerItem): string {
         </button>
       </template>
       <template v-else>
-        <div
+        <component
+          :is="simple ? 'button' : 'div'"
           v-for="p in filtered"
           :key="p.id"
+          :type="simple ? 'button' : undefined"
+          :disabled="simple ? Boolean(p.disabledReason) : undefined"
+          :aria-pressed="simple ? qtyOf(p.id) > 0 : undefined"
           class="pp-item pp-item--multi"
           :class="{ active: simple && qtyOf(p.id) > 0 }"
           @click="simple && togglePick(p.id)"
@@ -208,15 +203,18 @@ function officialMetaText(p: ProductPickerItem): string {
           <span v-else class="pp-item__ph"></span>
           <span class="pp-item__main">
             <span class="pp-item__name">{{ p.name }}</span>
-            <span v-if="meta === 'official'" class="pp-item__meta">{{
-              officialMetaText(p)
+            <span v-if="meta === 'campus'" class="pp-item__meta">{{
+              campusMetaText(p)
             }}</span>
             <span v-else class="pp-item__meta"
               >单价 {{ fenToYuan(p.price) }}/{{ p.wholesaleUnit || "件"
               }}{{ unitText(p) }}</span
             >
           </span>
-          <span v-if="!simple" class="pp-item__qty">
+          <span v-if="simple && p.disabledReason" class="pp-item__disabled-reason">
+            {{ p.disabledReason }}
+          </span>
+          <span v-else-if="!simple" class="pp-item__qty">
             <ElInputNumber
               :model-value="qtyOf(p.id)"
               :min="0"
@@ -226,7 +224,7 @@ function officialMetaText(p: ProductPickerItem): string {
               @change="setQty(p.id, Number($event) || 0)"
             /><span>件</span>
           </span>
-        </div>
+        </component>
         <div v-if="!filtered.length" class="pp-empty">
           没有匹配的商品——换个类别或关键词试试。
         </div>
@@ -283,8 +281,11 @@ function officialMetaText(p: ProductPickerItem): string {
 button.pp-item {
   width: 100%;
 }
-.pp-item:hover {
+.pp-item:hover:not(:disabled) {
   border-color: var(--brand);
+}
+.pp-item:disabled {
+  cursor: default;
 }
 .pp-item.active {
   border-color: var(--brand);
@@ -328,6 +329,14 @@ button.pp-item {
   flex: none;
   font-size: 12px;
   color: var(--muted);
+}
+.pp-item__disabled-reason {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #eef3ef;
+  color: var(--muted);
+  font-size: 12px;
 }
 .pp-item__qty {
   flex: none;

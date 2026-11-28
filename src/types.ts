@@ -1586,6 +1586,7 @@ export interface NightCatalogRow {
   warehouseProductId: string | null;
   warehouseAvailable: number;
   warehouseReserved: number;
+  source: 'campus' | 'official' | 'manual';
   sourceProductId: string | null;
   id: string;
   name: string;
@@ -1603,7 +1604,7 @@ export interface NightCatalogRow {
   updatedAt: string;
 }
 
-export interface NightOfficialCandidate { id: string; name: string; image: string; barcode: string | null; price: number; originalPrice: number; retailUnit: string; unitsPerCase?: number; category?: { name: string }; procurementMode?: 'HQ' | 'LOCAL' | null; localPurchasePrice?: number | null; wholesalePrice?: number | null }
+export type NightCampusCandidate = ProductPickerItem & { alreadyAdded: boolean };
 export interface NightStockRequest {
   id: string; storeId: string; buildingName: string; managerName: string; status: string;
   totalValue: number; heldValue: number; reason: string; createdAt: string;
@@ -1750,6 +1751,6 @@ export interface NightLiquidation {
 }
 
 /** Fields consumed by shared product selectors; night catalog rows need no fabricated day fields. */
-export type ProductPickerItem = Pick<Product, 'id' | 'name' | 'image' | 'price'> & Partial<Pick<Product, 'categoryId' | 'barcode' | 'originalPrice' | 'procurementMode' | 'localPurchasePrice' | 'wholesalePrice' | 'unitsPerCase' | 'retailUnit' | 'wholesaleUnit' | 'availableStock' | 'stock'>>;
+export type ProductPickerItem = Pick<Product, 'id' | 'name' | 'image' | 'price'> & Partial<Pick<Product, 'categoryId' | 'barcode' | 'originalPrice' | 'procurementMode' | 'localPurchasePrice' | 'wholesalePrice' | 'unitsPerCase' | 'retailUnit' | 'wholesaleUnit' | 'availableStock' | 'stock'>> & { disabledReason?: string };
 
 export interface NightOpeningRequest { id: string; storeId: string; managerStaffId: string; buildingName: string; managerName: string; startAt: string; endAt: string; reason: string; status: 'pending' | 'approved' | 'rejected'; reviewReason: string; createdAt: string; }

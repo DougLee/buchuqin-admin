@@ -31,6 +31,11 @@ const pageSize = ref(20);
 const total = ref(0);
 const keyword = ref("");
 const filters = reactive({ status: "", categoryId: "", stock: "", source: "" });
+const sourceLabels: Record<NightCatalogRow["source"], string> = {
+  campus: "校区导入",
+  official: "官方导入",
+  manual: "手动创建",
+};
 const categories = ref<Array<{ id: string; name: string }>>([]);
 function search() {
   if (page.value !== 1) page.value = 1;
@@ -59,25 +64,31 @@ const hasMoreCandidates = computed(
 );
 async function loadCandidates(opts?: { append?: boolean }) {
   const append = !!opts?.append;
-  const generation = ++candidateGeneration;
   const campus = effectiveCampusId.value;
+  if (!campus) return;
+  const generation = ++candidateGeneration;
   const requestedPage = append ? candidatePage.value + 1 : 1;
   const current = () => generation === candidateGeneration && campus === effectiveCampusId.value && importOpen.value;
   if (!append) { importLoading.value = true; loadingMoreCandidates.value = false; }
   try {
-    const r = await api.nightCatalogCandidates(
+    const r = await api.nightCampusCatalogCandidates(
+      campus,
       candidateFilter.value.keyword, requestedPage, 50,
       candidateFilter.value.categoryId === "all" ? undefined : candidateFilter.value.categoryId,
     );
     if (!current()) return;
-    const rows: ProductPickerItem[] = r.items.map(c => ({ ...c, wholesalePrice: c.wholesalePrice ?? undefined }));
+    if (r.source !== "campus") throw new Error("校区商品接口版本不匹配，请稍后重试。");
+    const rows = r.items.map(({ alreadyAdded, ...product }) => {
+      if (alreadyAdded) delete importSelection.value[product.id];
+      return { ...product, disabledReason: alreadyAdded ? "已加入" : undefined };
+    });
     candidates.value = append ? [...candidates.value, ...rows] : rows;
     candidateCategories.value = r.categories ?? [];
     candidateTotal.value = r.total;
     candidatePage.value = requestedPage;
   } catch (e) {
     if (!current()) return;
-    notify(e instanceof Error ? e.message : "官方库加载失败", "error");
+    notify(e instanceof Error ? e.message : "校区商品加载失败", "error");
     if (!append) { candidates.value = []; candidateTotal.value = 0; }
   } finally {
     if (current()) { importLoading.value = false; loadingMoreCandidates.value = false; }
@@ -102,13 +113,15 @@ async function onCandidateLoadMore() {
   await loadCandidates({ append: true });
 }
 async function importSelected() {
-  if (!selectedIds.value.length || saving.value) return;
+  const campus = effectiveCampusId.value;
+  if (!campus || !selectedIds.value.length || saving.value) return;
   saving.value = true;
   try {
-    const r = await api.importNightCatalog(selectedIds.value);
+    const r = await api.importNightCampusCatalog(campus, selectedIds.value);
+    if (campus !== effectiveCampusId.value) return;
     importOpen.value = false;
     notify(
-      `已导入 ${r.importedCount} 种，跳过已存在 ${r.skippedCount} 种。请确认售价后上架。`,
+      `已导入 ${r.importedCount} 种，跳过已加入 ${r.skippedCount} 种。请确认夜宵售价后上架。`,
     );
     await load();
   } catch (e) {
@@ -291,8 +304,8 @@ defineExpose({ reload: load });
         aria-label="夜主档筛选"
       >
         <div class="catalog-tip">
-          从官方库导入夜宵经营资料，确认夜宵售价后上架供楼长备货。
-          白天与夜宵共用校区实物仓库，导入不增加库存；各渠道售价、上下架独立。
+          从本校区选品，确认夜宵售价后上架供楼长备货。
+          白天与夜宵共用校区实物仓库，各自设置售价和上下架状态。
         </div>
         <div class="catalog-search">
           <ElInput
@@ -351,7 +364,10 @@ defineExpose({ reload: load });
           placeholder="全部商品来源"
           clearable
           @change="search"
-          ><ElOption label="官方库导入" value="official" /><ElOption
+          ><ElOption label="校区商品导入" value="campus" /><ElOption
+            label="官方库导入"
+            value="official"
+          /><ElOption
             label="手动创建"
             value="manual"
         /></ElSelect>
@@ -363,7 +379,7 @@ defineExpose({ reload: load });
             v-if="hasPerm('POST /admin/night/catalog/import')"
             type="primary"
             @click="startImport"
-            >从官方商品库导入</ElButton
+            >从校区商品导入</ElButton
           >
           <ElButton
             v-if="hasPerm('POST /admin/night/catalog')"
@@ -408,8 +424,8 @@ defineExpose({ reload: load });
           <ElTableColumn prop="categoryName" label="分类" min-width="110" />
           <ElTableColumn label="来源" width="110"
             ><template #default="{ row }"
-              ><ElTag :type="row.sourceProductId ? 'success' : 'info'">{{
-                row.sourceProductId ? "官方导入" : "手动创建"
+              ><ElTag :type="asCatalog(row).source === 'manual' ? 'info' : 'success'">{{
+                sourceLabels[asCatalog(row).source]
               }}</ElTag></template
             ></ElTableColumn
           >
@@ -471,12 +487,12 @@ defineExpose({ reload: load });
     </template>
     <ElDialog
       v-model="importOpen"
-      title="从官方商品库导入夜宵商品"
+      title="从校区商品导入"
       width="min(780px, calc(100vw - 32px))"
       :close-on-click-modal="false"
     >
       <ElAlert
-        title="仅导入经营资料，不增加库存。导入后默认下架，请确认夜宵售价再上架。"
+        title="以校区日常售价作为初始价。导入后默认为下架，请确认夜宵售价后上架。"
         type="info"
         :closable="false"
       />
@@ -492,7 +508,7 @@ defineExpose({ reload: load });
           multiple
           simple
           remote
-          meta="official"
+          meta="campus"
           @filter-change="onCandidateFilter"
           @load-more="onCandidateLoadMore"
         />
