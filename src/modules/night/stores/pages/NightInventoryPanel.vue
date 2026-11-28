@@ -325,7 +325,7 @@ async function review(row: NightInventoryReport, approved: boolean) {
       ><ElButton @click="resetFilters">重置</ElButton>
       <span class="muted">{{
         kind === "stock"
-          ? "审核通过将整单预留共享仓库库存；出库后由楼长确认实收。"
+          ? "新备货申请提交即预留共享仓库存，出库后由楼长确认实收。"
           : "盘亏/报损先冻结，审核通过才释放额度；盘盈通过才入库。"
       }}</span>
     </section>
@@ -461,7 +461,7 @@ async function review(row: NightInventoryReport, approved: boolean) {
         </div>
         <p>处理说明：{{ stockDetail.reason || "—" }}</p>
         <ElAlert
-          title="整单审核、一次出库、一次收货。审核时仓库库存不足将整单失败；少收自动报损，批准后释放差额。"
+          title="整单审核、一次出库、一次收货。旧待审核单在审核时校验库存。少收自动报损，批准后释放差额。"
           :closable="false"
           type="info"
         />

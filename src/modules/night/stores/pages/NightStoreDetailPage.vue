@@ -979,7 +979,7 @@ const saving = ref(false);
       <section v-else-if="activeTab === 'stock'" class="detail-panel">
         <div class="panel-toolbar">
           <span class="muted">
-            备货提交只预占额度，校区审核出库后由楼长确认实收才入库。此处可追溯全部库存变动；备货审核在店铺列表的「备货审核与出库」中操作。
+            新备货申请提交即预留仓库库存和额度，楼长确认实收后计入夜宵店库存。备货审核在店铺列表的「备货审核与出库」中操作。
           </span>
           <ElSelect
             v-model="txnTypeFilter"
