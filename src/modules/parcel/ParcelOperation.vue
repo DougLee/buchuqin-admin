@@ -3,7 +3,14 @@ import { computed, reactive, ref, watch } from "vue";
 import { sessionUser } from "../../session";
 import { ElMessage } from "element-plus";
 import ScaledInput from "./ScaledInput.vue";
-import { messageOf, parcel, parties, partyName } from "./api";
+import {
+  canParcel,
+  messageOf,
+  parcel,
+  parties,
+  partyName,
+  uploadHandoffPhoto,
+} from "./api";
 import type { ParcelOrder, Page, Runner, Party } from "./api";
 
 const props = defineProps<{ campus: string; order: ParcelOrder }>();
@@ -50,6 +57,8 @@ const actions = computed(() => {
   }
   return result;
 });
+const file = ref<File>();
+const photoId = ref("");
 const action = ref(""),
   saving = ref(false),
   failed = ref(""),
@@ -62,6 +71,7 @@ function newForm() {
   return {
     reason: "",
     place: "",
+    reference: "",
     runnerId: "",
     cause: "",
     disposition: "",
@@ -79,6 +89,13 @@ function newForm() {
   };
 }
 const form = reactive(newForm());
+const needsProof = computed(
+  () => action.value === "takeover" || action.value === "handoff-ready",
+);
+function chooseProof(e: Event) {
+  photoId.value = "";
+  file.value = (e.target as HTMLInputElement).files?.[0];
+}
 const twoPaid = computed(
   () =>
     new Set(
@@ -108,6 +125,8 @@ async function loadRunners() {
 }
 watch(action, (value) => {
   Object.assign(form, newForm());
+  file.value = undefined;
+  photoId.value = "";
   failed.value = "";
   runners.value = [];
   search.value = "";
@@ -176,9 +195,21 @@ async function submit() {
       if (!form.full) body.amount = form.amount;
       break;
   }
+  if (needsProof.value && !file.value && !form.reference.trim()) {
+    failed.value = "请上传实物交接照片，或填写可核实的凭据/情况说明";
+    return;
+  }
   saving.value = true;
   failed.value = "";
   try {
+    if (needsProof.value) {
+      if (file.value && !photoId.value)
+        photoId.value = (
+          await uploadHandoffPhoto(props.campus, props.order.id, file.value)
+        ).id;
+      if (photoId.value) body.photo = photoId.value;
+      if (form.reference.trim()) body.reference = form.reference.trim();
+    }
     await parcel(
       props.campus,
       "orders/" + encodeURIComponent(props.order.id) + "/action",
@@ -242,6 +273,23 @@ async function submit() {
               maxlength="200"
           /></label>
         </template>
+        <div v-if="needsProof" class="parcel-grid">
+          <label
+            v-if="canParcel('POST', 'orders/:id/photos')"
+            class="parcel-field"
+            >实物交接照片<input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              @change="chooseProof"
+          /></label>
+          <label class="parcel-field"
+            >交接凭据编号或情况说明<input
+              v-model.trim="form.reference"
+              maxlength="240"
+              :required="!file"
+          /></label>
+        </div>
         <div v-if="action === 'terminate'" class="parcel-grid">
           <label class="parcel-field"
             >终止原因归属<select v-model="form.cause" required>

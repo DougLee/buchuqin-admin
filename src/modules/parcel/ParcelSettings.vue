@@ -349,7 +349,7 @@ onMounted(load);
         </p>
         <template v-else>
           <label class="parcel-field"
-            >取件站点<select v-model="stationId">
+            >取件站点<select aria-label="取件站点" v-model="stationId">
               <option v-for="s in settings.stations" :key="s.id" :value="s.id">
                 {{ s.name }}
               </option>

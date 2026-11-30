@@ -223,7 +223,7 @@ export async function request<T>(path: string, options: ApiRequestOptions = {}):
   const response = await fetch(`/api/v1${path}${campusQs}`, {
     ...fetchOptions,
     headers: {
-      "Content-Type": "application/json",
+      ...(fetchOptions.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...session.headers,
       ...fetchOptions.headers,
     },

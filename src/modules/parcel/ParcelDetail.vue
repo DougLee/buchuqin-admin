@@ -63,6 +63,10 @@ const eventName: Record<string, string> = {
   "handoff-ready": "实物交接确认",
   "handoff-accept": "接受转派",
   "admin-confirm": "运营核实收货",
+  "handoff-proof": "交接依据",
+  "escalation-response": "首次响应超时，已升级",
+  "escalation-plan": "处置方案超时，已升级",
+  "escalation-handoff": "实物接管超时，已升级",
   closed: "关闭订单",
   tip_paid: "加价到账",
   late_payment: "关单后到账",
@@ -86,6 +90,7 @@ const stageName: Record<string, string> = {
   screenshot: "取件短信",
   issue: "异常",
   handoff: "实物交接",
+  "admin-handoff": "运营实物交接",
 };
 const photos = computed(() => {
   const d = detail.value;

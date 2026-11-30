@@ -178,6 +178,9 @@ export interface Bill {
   payable: number;
   carryIn: number;
   carryOut: number;
+  advanceAdded?: number;
+  advanceRecovered?: number;
+  outstandingAdvance?: number;
   paidAt?: string;
 }
 export interface Stats {
@@ -187,6 +190,14 @@ export interface Stats {
   issues: number;
   refunded: number;
   refundAmount: number;
+  avgMinutes: number | null;
+  inProgress: number;
+  zeroOrders: number;
+  campusCost: number;
+  platformCost: number;
+  originalDiscount: number;
+  net: Record<Party, number>;
+  asOf: string;
 }
 
 export function canParcel(method: string, path: string) {
@@ -207,6 +218,23 @@ export function parcel<T>(
     method,
     body: body ? JSON.stringify(body) : undefined,
   });
+}
+export async function uploadHandoffPhoto(
+  campus: string,
+  id: string,
+  file: File,
+) {
+  if (!campus || !id) throw new Error("订单缺少校区或标识");
+  if (!file.size || file.size > 8 * 1024 * 1024)
+    throw new Error("请选择不超过 8 MB 的图片");
+  const form = new FormData();
+  form.append("file", file);
+  const path =
+    "/admin/parcel/orders/" +
+    encodeURIComponent(id) +
+    "/photos?campus=" +
+    encodeURIComponent(campus);
+  return request<{ id: string }>(path, { method: "POST", body: form });
 }
 export function messageOf(reason: unknown) {
   return reason instanceof Error ? reason.message : "请求失败，请重试";

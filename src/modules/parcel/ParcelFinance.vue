@@ -1,12 +1,23 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { fenToYuan } from "../../utils/money";
 import { fmtDateTime } from "../../utils/datetime";
 import AdminPagination from "../../shared/ui/AdminPagination.vue";
-import { canParcel, messageOf, parcel, partyName } from "./api";
+import {
+  canParcel,
+  messageOf,
+  parcel,
+  parties,
+  partyName,
+  sizes,
+  sizeName,
+  modes,
+  modeName,
+} from "./api";
 import type { Page, Bill, Stats } from "./api";
 
+const filters = reactive({ from: "", to: "", size: "", mode: "" });
 const props = defineProps<{ campus: string; tab: "stats" | "bills" }>();
 const rows = ref<Bill[]>([]),
   stats = ref<Stats>(),
@@ -45,7 +56,9 @@ async function load() {
   error.value = "";
   try {
     if (props.tab === "stats") {
-      const data = await parcel<Stats>(props.campus, "stats");
+      if (filters.from && filters.to && filters.from > filters.to)
+        throw new Error("结束日期须不早于开始日期");
+      const data = await parcel<Stats>(props.campus, "stats", filters);
       if (id === sequence) stats.value = data;
     } else {
       const data = await parcel<Page<Bill>>(props.campus, "bills", {
@@ -75,6 +88,12 @@ const metrics = computed(() => {
     ["完成率", ratio(s.completed, s.effective)],
     ["已接单", s.accepted],
     ["已完成", s.completed],
+    ["进行中", s.inProgress],
+    [
+      "平均履约时长",
+      s.avgMinutes == null ? "暂无数据" : s.avgMinutes.toFixed(1) + " 分钟",
+    ],
+    ["零元订单", s.zeroOrders],
     ["异常订单", s.issues],
     ["退款订单", s.refunded],
     ["成功退款金额", "¥" + fenToYuan(s.refundAmount)],
@@ -122,7 +141,40 @@ watch([page, pageSize], load, { immediate: true });
 </script>
 <template>
   <section class="parcel-block">
-    <div class="parcel-actions"><ElButton @click="load">刷新</ElButton></div>
+    <form v-if="tab === 'stats'" class="parcel-actions" @submit.prevent="load">
+      <label class="parcel-field"
+        >开始日期<input
+          v-model="filters.from"
+          type="date"
+          :max="filters.to || undefined"
+      /></label>
+      <label class="parcel-field"
+        >结束日期<input
+          v-model="filters.to"
+          type="date"
+          :min="filters.from || undefined"
+      /></label>
+      <label class="parcel-field"
+        >规格<select aria-label="规格" v-model="filters.size">
+          <option value="">全部规格</option>
+          <option v-for="key in sizes" :key="key" :value="key">
+            {{ sizeName[key] }}
+          </option>
+        </select></label
+      >
+      <label class="parcel-field"
+        >送法<select aria-label="送法" v-model="filters.mode">
+          <option value="">全部送法</option>
+          <option v-for="key in modes" :key="key" :value="key">
+            {{ modeName[key] }}
+          </option>
+        </select></label
+      >
+      <ElButton native-type="submit">查询</ElButton>
+    </form>
+    <div v-else class="parcel-actions">
+      <ElButton @click="load">刷新</ElButton>
+    </div>
     <p v-if="error" class="parcel-error">{{ error }}</p>
     <p v-else-if="loading" class="parcel-empty">
       正在读取{{ tab === "stats" ? "统计" : "周账" }}…
@@ -133,7 +185,30 @@ watch([page, pageSize], load, { immediate: true });
           <span>{{ label }}</span
           ><b>{{ value }}</b>
         </div>
-      </div></template
+      </div>
+      <p class="parcel-note">
+        订单按生效日期统计，现金退款按退款成功日期统计。统计截至
+        {{ fmtDateTime(stats?.asOf) }}。
+      </p>
+      <section v-if="stats?.net">
+        <h3>优惠与四方净额</h3>
+        <div class="parcel-grid stats">
+          <div>
+            <span>原优惠抵扣</span
+            ><b>¥{{ fenToYuan(stats.originalDiscount) }}</b>
+          </div>
+          <div>
+            <span>校方优惠成本</span><b>¥{{ fenToYuan(stats.campusCost) }}</b>
+          </div>
+          <div>
+            <span>平台优惠成本</span><b>¥{{ fenToYuan(stats.platformCost) }}</b>
+          </div>
+          <div v-for="key in parties" :key="key">
+            <span>{{ partyName[key] }}净额</span
+            ><b>¥{{ fenToYuan(stats.net[key]) }}</b>
+          </div>
+        </div>
+      </section></template
     >
     <p v-else-if="!rows.length" class="parcel-empty">
       暂无周账单。已完成订单冻结满 24 小时且相关争议处理完毕后，按周出账。
@@ -159,7 +234,17 @@ watch([page, pageSize], load, { immediate: true });
               <td>{{ partyName[b.role] || b.role }} · {{ b.payee }}</td>
               <td>¥{{ fenToYuan(b.amount) }}</td>
               <td>¥{{ fenToYuan(b.carryIn) }}</td>
-              <td>¥{{ fenToYuan(b.carryOut) }}</td>
+              <td>
+                ¥{{ fenToYuan(b.carryOut) }}
+                <small
+                  v-if="b.role === 'campus' && b.outstandingAdvance != null"
+                >
+                  平台垫付 ¥{{ fenToYuan(b.advanceAdded) }} · 本期抵回 ¥{{
+                    fenToYuan(b.advanceRecovered)
+                  }}
+                  · 待抵回 ¥{{ fenToYuan(b.outstandingAdvance) }}
+                </small>
+              </td>
               <td>¥{{ fenToYuan(b.payable) }}</td>
               <td>
                 {{ billStatus[b.status] || b.status
