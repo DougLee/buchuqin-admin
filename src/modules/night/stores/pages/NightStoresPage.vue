@@ -12,7 +12,7 @@ import {
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import { rateText, nightStoreStatus } from "../../night-shared";
-import { nightStoreOccupied } from "../../../organization/staff/duties";
+import { canAssignNightStore } from "../../../organization/staff/duties";
 import NightCatalogPanel from "./NightCatalogPanel.vue";
 import NightOpeningPanel from "./NightOpeningPanel.vue";
 import NightInventoryPanel from "./NightInventoryPanel.vue";
@@ -93,6 +93,9 @@ const needCampusPick = computed(() => !effectiveCampusId.value);
 const campusOptions = ref<{ id: string; name: string }[]>([]);
 const buildings = ref<Building[]>([]);
 const managers = ref<Staff[]>([]);
+const eligibleManagers = computed(() =>
+  managers.value.filter(staff => canAssignNightStore(staff, createForm.buildingId)),
+);
 const optionsLoading = ref(false);
 let optionsGeneration = 0;
 
@@ -103,14 +106,13 @@ async function loadCreateOptions(campusId: string) {
   managers.value = [];
   if (!campusId) return;
   try {
-    const [b, m1, m2] = await Promise.all([
+    const [b, m] = await Promise.all([
       fetchAllPages((q) => api.buildings({ ...q, campusId })),
       fetchAllPages((q) => api.staff({ ...q, role: "building-manager", campusId }), 100),
-      fetchAllPages((q) => api.staff({ ...q, role: "intern-building-manager", campusId }), 100),
     ]);
     if (generation !== optionsGeneration) return;
     buildings.value = b;
-    managers.value = [...m1, ...m2];
+    managers.value = m;
   } catch (e) {
     if (generation === optionsGeneration) notify(e instanceof Error ? e.message : "楼栋/楼长选项加载失败", "error");
   } finally {
@@ -146,6 +148,10 @@ watch(
     void loadCreateOptions(v);
   },
 );
+
+watch(() => createForm.buildingId, () => {
+  createForm.managerStaffId = "";
+});
 
 function managerLabel(s: Staff) {
   return `${s.name}（${s.staffNo}）`;
@@ -327,14 +333,15 @@ onMounted(load);
             filterable
             clearable
             :loading="optionsLoading"
-            placeholder="从本校区在职楼长中选择"
+            :disabled="!createForm.buildingId"
+            :placeholder="createForm.buildingId ? '选择本栋夜店负责人' : '请先选择楼栋'"
+            no-data-text="本栋暂无可绑定的楼长"
           >
             <ElOption
-              v-for="s in managers"
+              v-for="s in eligibleManagers"
               :key="s.id"
               :label="managerLabel(s)"
               :value="s.id"
-              :disabled="nightStoreOccupied(s)"
             />
           </ElSelect>
         </ElFormItem>

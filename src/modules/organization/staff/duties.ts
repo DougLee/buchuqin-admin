@@ -11,6 +11,8 @@ export function managerDuty(staff: Staff): ManagerDuty {
   return staff.nightStores?.length ? "both" : "day";
 }
 
-export function nightStoreOccupied(staff: Staff, storeId?: string) {
-  return staff.role !== "building-manager" || !!staff.nightStores?.some(store => store.id !== storeId);
+export function canAssignNightStore(staff: Staff, buildingId: string, storeId?: string) {
+  return staff.role === "building-manager" && !!buildingId &&
+    (staff.dayDuty === false || staff.buildingId === buildingId) &&
+    !staff.nightStores?.some(store => store.id !== storeId);
 }

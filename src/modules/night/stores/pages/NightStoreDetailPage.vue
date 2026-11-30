@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { useRoute, useRouter } from "vue-router";
 import { api, fetchAllPages } from "../../../../api";
-import { nightStoreOccupied } from "../../../organization/staff/duties";
+import { canAssignNightStore } from "../../../organization/staff/duties";
 import { effectiveCampusId, hasPerm, sessionUser } from "../../../../session";
 import NightLoadError from '../../NightLoadError.vue';
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
@@ -90,11 +90,17 @@ watch(detail, (d) => {
   basicForm.managerStaffId = d.manager?.id ?? "";
 });
 const managers = ref<Staff[]>([]);
+const eligibleManagers = computed(() => {
+  const store = detail.value;
+  if (!store) return [];
+  return managers.value.filter(staff =>
+    staff.id !== store.manager?.id && canAssignNightStore(staff, store.buildingId, store.id),
+  );
+});
 const managersLoading = ref(false);
 async function loadManagers(campusId: string, generation: number) {
   managersLoading.value = true;
   try {
-    // 后端 assertManager：仅本校区在职正式楼长（building-manager）可经营夜宵店
     const candidates = await fetchAllPages(
       (q) =>
         api.staff({
@@ -684,14 +690,20 @@ const saving = ref(false);
                   clearable
                   :loading="managersLoading"
                   :disabled="!canWrite"
-                  placeholder="选择本校区在职楼长"
+                  placeholder="选择本栋夜店负责人"
+                  no-data-text="本栋暂无可绑定的楼长"
                 >
                   <ElOption
-                    v-for="s in managers"
+                    v-if="detail.manager"
+                    :key="detail.manager.id"
+                    :label="`${detail.manager.name}（${detail.manager.staffNo}）`"
+                    :value="detail.manager.id"
+                  />
+                  <ElOption
+                    v-for="s in eligibleManagers"
                     :key="s.id"
                     :label="`${s.name}（${s.staffNo}）`"
                     :value="s.id"
-                    :disabled="s.id !== detail.manager?.id && nightStoreOccupied(s, storeId)"
                   />
                 </ElSelect>
               </ElFormItem>

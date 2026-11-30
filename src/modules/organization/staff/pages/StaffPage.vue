@@ -33,15 +33,13 @@ const form = reactive({
   role: "building-manager",
   status: "online",
   buildingId: "",
-  duty: "day" as ManagerDuty,
-  nightStoreId: "",
+  duty: "" as ManagerDuty | "",
 });
+const reassigning = ref(false);
 const isManager = computed(() =>
   ["building-manager", "intern-building-manager"].includes(form.role),
 );
 const formal = computed(() => form.role === "building-manager");
-const needsDayBuilding = computed(() => isManager.value && (!formal.value || form.duty !== "night"));
-const needsNightStore = computed(() => formal.value && form.duty !== "day");
 const otherCampusNightWrite = ref(false);
 const canAssignNight = computed(() => form.campusId === effectiveCampusId.value
   ? hasPerm("GET /admin/night/stores") && (form.campusId === sessionUser.value?.campusId
@@ -51,6 +49,48 @@ const stores = ref<NightStoreRow[]>([]);
 const storeLoading = ref(false);
 const storeError = ref("");
 const storeRetry = ref(0);
+const selectedBuilding = computed(() => buildings.value.find(b => b.id === form.buildingId));
+const buildingStore = computed(() => stores.value.find(s => s.buildingId === form.buildingId));
+const currentStoreInBuilding = computed(() => editing.value?.campusId === form.campusId
+  ? editing.value?.nightStores?.find(s => s.buildingId === form.buildingId) : undefined);
+const dayManager = computed(() => selectedBuilding.value?.dayManager);
+const nightStoreId = computed(() => buildingStore.value?.id ?? currentStoreInBuilding.value?.id);
+
+function assignedBuildingId(row: Staff) {
+  return row.buildingId ?? row.nightStores?.[0]?.buildingId ?? "";
+}
+function needsReassignment(row: Staff) {
+  const night = row.nightStores ?? [];
+  return row.role === "building-manager" && (night.length > 1 ||
+    (row.dayDuty !== false && night.some(s => s.buildingId !== row.buildingId)));
+}
+const showLegacyAssignment = computed(() => formal.value && editing.value && needsReassignment(editing.value)
+  && editing.value.campusId === form.campusId && !reassigning.value);
+
+function dutyUnavailable(duty: ManagerDuty) {
+  if (!form.buildingId) return "请先选择负责楼栋";
+  if (duty !== "night" && dayManager.value && dayManager.value.id !== editing.value?.id)
+    return `本栋白天负责人是${dayManager.value.name}`;
+  if (duty === "day")
+    return editing.value?.nightStores?.length && !canAssignNight.value ? "交接原夜店需要夜店管理权限" : "";
+  if (buildingStore.value?.manager && buildingStore.value.manager.id !== editing.value?.id)
+    return `本栋夜店负责人是${buildingStore.value.manager.name}`;
+  if (currentStoreInBuilding.value) return "";
+  if (!canAssignNight.value) return "分配夜店需要夜店管理权限";
+  if (storeLoading.value) return "正在加载本栋夜店";
+  if (storeError.value) return storeError.value;
+  return buildingStore.value ? "" : "本栋尚未建夜店";
+}
+const dutyHints = computed(() => form.buildingId
+  ? [...new Set([dutyUnavailable("day"), dutyUnavailable("night")].filter(Boolean))] : []);
+
+function changeBuilding() {
+  form.duty = "";
+}
+function beginReassignment() {
+  reassigning.value = true;
+  changeBuilding();
+}
 let listGeneration = 0;
 function notify(message: string, type: "success" | "error" = "success") {
   ElMessage({ message, type, showClose: true });
@@ -99,7 +139,7 @@ watch([open, () => form.campusId, formal], async ([visible, campusId, manager], 
     if (active) notify(error instanceof Error ? error.message : "校区权限加载失败", "error");
   }
 }, { flush: "sync" });
-watch([open, () => form.campusId, needsDayBuilding], async ([visible, campusId, needed], _, onCleanup) => {
+watch([open, () => form.campusId, isManager], async ([visible, campusId, needed], _, onCleanup) => {
   let active = true;
   onCleanup(() => { active = false; });
   buildings.value = [];
@@ -111,7 +151,7 @@ watch([open, () => form.campusId, needsDayBuilding], async ([visible, campusId, 
     if (active) notify(error instanceof Error ? error.message : "楼栋加载失败", "error");
   }
 });
-watch([open, () => form.campusId, needsNightStore, canAssignNight, storeRetry], async ([visible, campusId, needed, writable], _, onCleanup) => {
+watch([open, () => form.campusId, formal, canAssignNight, storeRetry], async ([visible, campusId, needed, writable], _, onCleanup) => {
   let active = true;
   onCleanup(() => { active = false; });
   stores.value = [];
@@ -130,11 +170,12 @@ watch([open, () => form.campusId, needsNightStore, canAssignNight, storeRetry], 
 });
 function changeCampus() {
   form.buildingId = "";
-  form.nightStoreId = "";
+  changeBuilding();
 }
 function showForm(row?: Staff) {
   if (saving.value) return;
   editing.value = row ?? null;
+  reassigning.value = false;
   Object.assign(form, {
     campusId: row?.campusId ?? effectiveCampusId.value,
     name: row?.name ?? "",
@@ -142,9 +183,8 @@ function showForm(row?: Staff) {
     phone: row?.phone ?? "",
     role: row?.role ?? "building-manager",
     status: row?.status ?? "online",
-    buildingId: row?.buildingId ?? "",
-    duty: row ? managerDuty(row) : "day",
-    nightStoreId: row?.nightStores?.[0]?.id ?? "",
+    buildingId: row ? assignedBuildingId(row) : "",
+    duty: row?.role === "building-manager" ? managerDuty(row) : "",
   });
   open.value = true;
 }
@@ -161,19 +201,25 @@ async function save() {
   const original = editing.value;
   const originalStores = original?.nightStores ?? [];
   const oldStoreId = originalStores[0]?.id ?? "";
-  const storeId = needsNightStore.value ? form.nightStoreId : "";
-  const storeChanged = storeId !== oldStoreId;
   const needsNewAssignment = !original || original.campusId !== form.campusId || original.role !== form.role;
-  if (needsDayBuilding.value && !form.buildingId && (needsNewAssignment || original?.dayDuty === false))
-    return notify("请选择白天负责楼栋", "error");
-  if (needsNightStore.value && !storeId && (needsNewAssignment || original?.dayDuty !== false || oldStoreId))
-    return notify("请选择负责的夜店", "error");
+  const assignmentChanged = needsNewAssignment || reassigning.value ||
+    (isManager.value && form.buildingId !== assignedBuildingId(original)) ||
+    (formal.value && form.duty !== managerDuty(original));
+  if (assignmentChanged && originalStores.length > 1)
+    return notify("该员工负责多家夜店，请先在夜店详情逐店交接", "error");
+  if (assignmentChanged && isManager.value && !form.buildingId)
+    return notify("请选择负责楼栋", "error");
+  if (assignmentChanged && formal.value) {
+    if (!form.duty) return notify("请选择业务范围", "error");
+    const reason = dutyUnavailable(form.duty);
+    if (reason) return notify(reason, "error");
+  }
+  const dayDuty = !formal.value || form.duty !== "night";
+  const needsStore = formal.value && (form.duty === "night" || form.duty === "both");
+  const storeId = assignmentChanged ? (needsStore ? nightStoreId.value : "") : oldStoreId;
+  const storeChanged = storeId !== oldStoreId;
   if (storeChanged && !canAssignNight.value)
     return notify("变更夜店负责人需要夜店管理权限", "error");
-  if (storeChanged && originalStores.length > 1)
-    return notify("该员工负责多家夜店，请先在夜店详情逐店交接", "error");
-  if (storeChanged && storeId && !stores.value.some(store => store.id === storeId && (!store.manager || store.manager.id === original?.id)))
-    return notify("请选择本校区可绑定的夜店", "error");
   saving.value = true;
   try {
     const body: StaffWriteBody = {
@@ -184,12 +230,18 @@ async function save() {
       role: form.role,
       status: form.status,
     };
-    if (needsDayBuilding.value && (needsNewAssignment || (form.buildingId || null) !== original?.buildingId))
-      body.buildingId = form.buildingId || null;
-    if (formal.value && (needsNewAssignment || (original?.dayDuty !== false) !== needsDayBuilding.value))
-      body.dayDuty = needsDayBuilding.value;
-    if (formal.value && !needsDayBuilding.value && (needsNewAssignment || original?.dayDuty !== false))
-      body.buildingId = null;
+    if (assignmentChanged && isManager.value) {
+      const dayBuildingId = dayDuty ? form.buildingId : null;
+      if (needsNewAssignment || dayBuildingId !== original?.buildingId)
+        body.buildingId = dayBuildingId;
+      if (formal.value && (needsNewAssignment || (original?.dayDuty !== false) !== dayDuty))
+        body.dayDuty = dayDuty;
+    }
+    if (assignmentChanged && original?.role === "building-manager") {
+      body.expectedDayDuty = original.dayDuty !== false;
+      body.expectedDayBuildingId = original.buildingId;
+      body.expectedNightStoreId = oldStoreId || null;
+    }
     if (storeChanged) {
       body.nightStoreId = storeId || null;
       if (original) body.expectedNightStoreId = oldStoreId || null;
@@ -214,6 +266,10 @@ async function save() {
 }
 async function confirmDuties(row: Staff) {
   if (!row.dutyReviewPending || saving.value) return;
+  if (needsReassignment(row)) {
+    showForm(row);
+    return;
+  }
   const stores = row.nightStores ?? [];
   const day = row.dayDuty === false ? "无白天职责" : `白天负责${row.building || "待分配楼栋"}`;
   const night = stores.map(s => s.building.name).join("、");
@@ -348,7 +404,7 @@ onMounted(async () => {
           label="角色"
           min-width="130"
         /><ElTableColumn
-          label="负责业务"
+          label="业务范围"
           min-width="140"
         ><template #default="{ row }">
             <template v-if="row.role === 'building-manager'">{{ DUTY_LABELS[managerDuty(asStaff(row))] }}</template>
@@ -413,7 +469,7 @@ onMounted(async () => {
       :close-on-click-modal="false"
       :close-on-press-escape="!saving"
       :show-close="!saving"
-      ><ElForm label-position="top"
+      ><ElForm label-position="top" :disabled="saving"
         ><ElRow :gutter="16"
           ><ElCol :xs="24" :sm="12"
             ><ElFormItem label="所属校区"
@@ -451,39 +507,41 @@ onMounted(async () => {
                   value="paused" /><ElOption
                   label="离线"
                   value="offline" /></ElSelect></ElFormItem></ElCol
-          ><ElCol v-if="formal" :span="24">
-            <ElFormItem label="负责业务">
-              <ElRadioGroup v-model="form.duty">
-                <ElRadioButton v-for="(label, value) in DUTY_LABELS" :key="value" :label="value"
-                  :disabled="!canAssignNight && ((value !== 'day') !== !!editing?.nightStores?.length)">{{ label }}</ElRadioButton>
-              </ElRadioGroup>
+          >
+          <ElCol v-if="showLegacyAssignment && editing" :span="24">
+            <ElFormItem label="当前分工">
+              <div>
+                <div>白天 · {{ editing.dayDuty === false ? '无' : editing.building || '待分配楼栋' }}</div>
+                <div>夜店 · {{ editing.nightStores?.map(s => s.building.name).join('、') }}</div>
+                <span v-if="(editing.nightStores?.length ?? 0) > 1">该楼长负责多家夜店，请先在夜店详情逐店交接。</span>
+                <ElButton v-else link type="primary" @click="beginReassignment">调整分工</ElButton>
+              </div>
             </ElFormItem>
-          </ElCol
-          ><ElCol v-if="needsDayBuilding" :xs="24" :sm="12"
-            ><ElFormItem label="白天负责楼栋"
-              ><ElSelect v-model="form.buildingId" clearable
-                ><ElOption
-                  v-for="item in buildings"
-                  :key="item.id"
-                  :label="item.name"
-                  :value="
-                    item.id
-                  " /></ElSelect></ElFormItem></ElCol>
-          <ElCol v-if="needsNightStore" :xs="24" :sm="12">
-            <ElFormItem label="负责夜店">
-              <template v-if="!canAssignNight || (editing?.nightStores?.length ?? 0) > 1">
-                {{ editing?.nightStores?.map(s => s.building.name).join('、') || '待分配' }}
-              </template>
-              <template v-else>
-                <ElSelect v-model="form.nightStoreId" filterable :loading="storeLoading" placeholder="请选择夜店" no-data-text="本校区暂无夜店，可先在夜店管理中建店">
-                  <ElOption v-for="store in stores" :key="store.id" :value="store.id"
-                    :label="store.manager && store.manager.id !== editing?.id ? store.buildingName + '（' + store.manager.name + '负责）' : store.buildingName"
-                    :disabled="!!store.manager && store.manager.id !== editing?.id" />
+          </ElCol>
+          <template v-else-if="isManager">
+            <ElCol :span="24">
+              <ElFormItem label="负责楼栋">
+                <ElSelect v-model="form.buildingId" filterable clearable placeholder="请选择负责楼栋" @change="changeBuilding">
+                  <ElOption v-for="item in buildings" :key="item.id" :label="item.name" :value="item.id" />
                 </ElSelect>
-                <div v-if="storeError" role="alert">{{ storeError }} <ElButton link @click="storeRetry++">重试</ElButton></div>
-              </template>
-            </ElFormItem>
-          </ElCol></ElRow></ElForm
+              </ElFormItem>
+            </ElCol>
+            <ElCol v-if="formal" :span="24">
+              <ElFormItem label="业务范围">
+                <ElRadioGroup v-model="form.duty">
+                  <ElRadioButton v-for="(label, value) in DUTY_LABELS" :key="value" :value="value"
+                    :disabled="!!dutyUnavailable(value)">{{ label }}</ElRadioButton>
+                </ElRadioGroup>
+                <div v-if="form.buildingId" class="duty-hints" aria-live="polite">
+                  <div v-for="hint in dutyHints" :key="hint">{{ hint }}</div>
+                  <ElButton v-if="storeError" link type="primary" @click="storeRetry++">重新加载夜店</ElButton>
+                  <div v-if="(form.duty === 'night' || form.duty === 'both') && nightStoreId">
+                    负责夜店 · {{ buildingStore?.buildingName || currentStoreInBuilding?.building.name }}
+                  </div>
+                </div>
+              </ElFormItem>
+            </ElCol>
+          </template></ElRow></ElForm
       ><template #footer
         ><ElButton :disabled="saving" @click="open = false">取消</ElButton
         ><ElButton type="primary" :loading="saving" @click="save"
@@ -494,6 +552,12 @@ onMounted(async () => {
   </AdminPageShell>
 </template>
 <style scoped>
+.duty-hints {
+  flex-basis: 100%;
+  color: var(--el-text-color-secondary);
+  font-size: var(--el-font-size-small);
+  line-height: 1.6;
+}
 .staff-tabs {
   flex: 1 1 auto;
   min-width: 0;

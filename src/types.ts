@@ -434,6 +434,7 @@ export interface Building {
   gender: string;
   roomsCount?: number;
   staffName?: string | null;
+  dayManager?: { id: string; name: string } | null;
   status?: string;
 }
 

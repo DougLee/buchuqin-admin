@@ -19,19 +19,26 @@ function setup(writable = true, overrides = {}) {
   const bodies = [], campuses = [], notices = [];
   const api = {
     staff: async () => ({ items: [], total: 0 }),
-    buildings: async () => ({ items: [] }),
+    buildings: async () => ({ items: [
+      { id: 'day-building', name: '1号楼', dayManager: { id: 'manager', name: '小李' } },
+      { id: 'night-building', name: '2号楼', dayManager: null },
+      { id: 'split', name: '3号楼', dayManager: { id: 'day-owner', name: '小王' } },
+      { id: 'open', name: '4号楼', dayManager: null },
+      { id: 'no-store', name: '5号楼', dayManager: null },
+    ] }),
     nightStores: async (_, page, size, campus) => {
       campuses.push(campus);
       return { items: [
-        { id: 'vacant', buildingName: '3号楼', campusId: campus, manager: null },
-        { id: 'other', buildingName: '4号楼', campusId: campus, manager: { id: 'another' } },
+        { id: 'old', buildingId: 'night-building', buildingName: '2号楼', campusId: campus, manager: { id: 'manager', name: '小李' } },
+        { id: 'vacant', buildingId: 'split', buildingName: '3号楼', campusId: campus, manager: null },
+        { id: 'open-store', buildingId: 'open', buildingName: '4号楼', campusId: campus, manager: null },
       ] };
     },
     createStaff: async data => bodies.push(data),
     updateStaff: async (_, data) => bodies.push(data),
     ...overrides,
   };
-  const page = load(formScript + '\nexport { showForm, form, save, stores, changeCampus, canAssignNight, pendingOnly, confirmDuties };', {
+  const page = load(formScript + '\nexport { showForm, form, save, stores, changeCampus, changeBuilding, dutyUnavailable, beginReassignment, pendingOnly, confirmDuties };', {
     vue: { ...vue, onMounted() {} },
     'element-plus': { ElMessage: msg => notices.push(msg.message), ElMessageBox: { confirm: async () => true } },
     '../../../../api': { api, fetchAllPages: async fn => (await fn({ page: 1, pageSize: 100 })).items },
@@ -46,73 +53,167 @@ const existing = {
   nightStores: [{ id: 'old', buildingId: 'night-building', building: { name: '2号楼' } }],
 };
 
-test('仅夜店的新楼长只绑定夜店，不能占用已由其他人负责的店', async () => {
-  const s = setup();
+function newManager(s) {
   s.showForm();
-  Object.assign(s.form, { name: '小李', staffNo: 'X01', phone: '12345', duty: 'night' });
+  Object.assign(s.form, { name: '小张', staffNo: 'X02', phone: '12345' });
+}
+function selectBuilding(s, buildingId) {
+  s.form.buildingId = buildingId;
+  s.changeBuilding();
+}
+const sameBuilding = { ...existing, buildingId: 'night-building' };
+
+test('先选楼栋再选业务，已有人管白天的楼仍能加入仅夜店楼长', async () => {
+  const s = setup();
+  newManager(s);
   await tick();
-  assert.deepEqual(s.campuses, ['campus']);
+  assert.ok(s.dutyUnavailable('day'));
+  assert.ok(s.dutyUnavailable('night'));
   await s.save();
   assert.equal(s.bodies.length, 0);
-  s.form.nightStoreId = 'other';
+
+  selectBuilding(s, 'split');
+  await tick();
+  assert.match(s.dutyUnavailable('day'), /小王/);
+  assert.match(s.dutyUnavailable('both'), /小王/);
+  assert.equal(s.dutyUnavailable('night'), '');
+  s.form.duty = 'day';
   await s.save();
   assert.equal(s.bodies.length, 0);
-  s.form.nightStoreId = 'vacant';
+
+  s.form.duty = 'night';
   await s.save();
   assert.deepEqual([s.bodies[0].dayDuty, s.bodies[0].buildingId, s.bodies[0].nightStoreId], [false, null, 'vacant']);
 });
 
-test('兼任人员改普通资料保留原分工，撤销夜店时发送原绑定供并发核对', async () => {
+test('改选楼栋清空业务，无店或已有夜店负责人时仍可只管白天', async () => {
+  const s = setup();
+  newManager(s);
+  selectBuilding(s, 'open');
+  await tick();
+  s.form.duty = 'both';
+
+  selectBuilding(s, 'night-building');
+  await tick();
+  assert.equal(s.form.duty, '');
+  assert.match(s.dutyUnavailable('night'), /小李/);
+  assert.match(s.dutyUnavailable('both'), /小李/);
+  assert.equal(s.dutyUnavailable('day'), '');
+  s.form.duty = 'night';
+  await s.save();
+  assert.equal(s.bodies.length, 0);
+
+  selectBuilding(s, 'no-store');
+  await tick();
+  assert.ok(s.dutyUnavailable('night'));
+  assert.ok(s.dutyUnavailable('both'));
+  assert.equal(s.dutyUnavailable('day'), '');
+  s.form.duty = 'day';
+  await s.save();
+  assert.equal(s.bodies[0].dayDuty, true);
+  assert.equal(s.bodies[0].buildingId, 'no-store');
+  assert.ok(!s.bodies[0].nightStoreId);
+});
+
+test('同栋兼任自动绑定该栋夜店', async () => {
+  const s = setup();
+  newManager(s);
+  selectBuilding(s, 'open');
+  await tick();
+  assert.equal(s.dutyUnavailable('both'), '');
+  s.form.duty = 'both';
+  await s.save();
+  const body = s.bodies[0];
+  assert.deepEqual([body.dayDuty, body.buildingId, body.nightStoreId], [true, 'open', 'open-store']);
+});
+
+test('编辑历史跨楼兼任可保留原分工，主动调整才按所选楼栋同步', async () => {
   const s = setup();
   s.showForm(existing);
   await tick();
-  assert.equal(s.form.duty, 'both');
-  assert.equal(s.form.buildingId, existing.buildingId);
+  s.form.name = '李同学';
   await s.save();
+  assert.equal(s.bodies[0].name, '李同学');
   for (const field of ['dayDuty', 'buildingId', 'nightStoreId']) assert.ok(!(field in s.bodies[0]));
+
   s.showForm(existing);
-  s.form.duty = 'day';
+  s.beginReassignment();
+  selectBuilding(s, 'open');
+  await tick();
+  s.form.duty = 'both';
   await s.save();
-  assert.equal(s.bodies[1].nightStoreId, null);
+  assert.equal(s.bodies[1].buildingId, 'open');
+  assert.equal(s.bodies[1].nightStoreId, 'open-store');
   assert.equal(s.bodies[1].expectedNightStoreId, 'old');
-  assert.ok(!('buildingId' in s.bodies[1]));
 });
 
-test('无夜店写权限时保留已有绑定，夜店专职改为兼任需要选白天楼栋', async () => {
+test('夜店专职回显本楼，转兼任自动绑定同一栋楼的白天岗位', async () => {
+  const s = setup();
+  s.showForm({ ...existing, dayDuty: false, buildingId: null });
+  await tick();
+  assert.equal(s.form.buildingId, 'night-building');
+  assert.equal(s.form.duty, 'night');
+  assert.equal(s.dutyUnavailable('both'), '');
+  s.form.duty = 'both';
+  await s.save();
+  assert.equal(s.bodies[0].dayDuty, true);
+  assert.equal(s.bodies[0].buildingId, 'night-building');
+  assert.ok(!('nightStoreId' in s.bodies[0]));
+});
+
+test('无夜店写权限仍能编辑普通资料，但不能撤销已有夜店绑定', async () => {
   const s = setup(false);
-  s.showForm(existing);
+  s.showForm(sameBuilding);
   await tick();
   assert.equal(s.campuses.length, 0);
+  s.form.name = '李同学';
+  await s.save();
+  assert.equal(s.bodies[0].name, '李同学');
+  assert.ok(!('nightStoreId' in s.bodies[0]));
+
+  s.showForm(sameBuilding);
+  await tick();
+  assert.ok(s.dutyUnavailable('day'));
   s.form.duty = 'day';
   await s.save();
+  assert.equal(s.bodies.length, 1);
   assert.match(s.notices.at(-1), /权限/);
-  const t = setup();
-  t.showForm({ ...existing, dayDuty: false, buildingId: null });
-  t.form.duty = 'both';
-  await t.save();
-  assert.equal(t.bodies.length, 0);
-  t.form.buildingId = 'day-building';
-  await t.save();
-  assert.equal(t.bodies[0].dayDuty, true);
-  assert.equal(t.bodies[0].buildingId, 'day-building');
-  assert.ok(!('nightStoreId' in t.bodies[0]));
 });
 
-test('切校区重查权限，旧校区返回的店铺不能进入新校区候选', async () => {
+test('撤销同栋夜店时发送原绑定供并发核对', async () => {
+  const s = setup();
+  s.showForm(sameBuilding);
+  await tick();
+  s.form.duty = 'day';
+  await s.save();
+  assert.equal(s.bodies[0].nightStoreId, null);
+  assert.equal(s.bodies[0].expectedNightStoreId, 'old');
+  assert.ok(!('buildingId' in s.bodies[0]));
+});
+
+test('切校区清空楼栋和业务范围，迟到的原校区门店不会被选中', async () => {
   let finish;
   const s = setup(true, {
     nightStores: async (_, page, size, campus) => campus === 'campus' ? await new Promise(resolve => { finish = resolve; })
-      : { items: [{ id: 'next-store', campusId: campus, manager: null }] },
+      : { items: [{ id: 'next-store', buildingId: 'open', campusId: campus, manager: null }] },
     rbacPermmenu: async campus => ({ nightAccess: { enabled: campus === 'next' }, super: true }),
   });
-  s.showForm(existing);
+  newManager(s);
+  selectBuilding(s, 'open');
   await tick();
-  s.form.campusId = 'next'; s.changeCampus();
+  s.form.duty = 'both';
+  s.form.campusId = 'next';
+  s.changeCampus();
+  assert.equal(s.form.buildingId, '');
+  assert.equal(s.form.duty, '');
+  selectBuilding(s, 'open');
   await tick();
-  finish({ items: [{ id: 'old-store', campusId: 'campus', manager: null }] });
+  finish({ items: [{ id: 'old-store', buildingId: 'open', campusId: 'campus', manager: null }] });
   await tick();
   assert.deepEqual(Array.from(s.stores.value, v => v.id), ['next-store']);
-  assert.equal(s.form.nightStoreId, '');
+  s.form.duty = 'both';
+  await s.save();
+  assert.equal(s.bodies[0].nightStoreId, 'next-store');
 });
 
 test('待核对筛选由后端分页，只在显式确认时记录核对结果', async () => {
@@ -121,10 +222,10 @@ test('待核对筛选由后端分页，只在显式确认时记录核对结果',
   s.pendingOnly.value = true;
   await tick();
   assert.equal(queries.at(-1).dutyReview, 'pending');
-  await s.confirmDuties(existing);
+  await s.confirmDuties(sameBuilding);
   assert.equal(s.bodies.length, 0);
-  await s.confirmDuties({ ...existing, dutyReviewPending: true });
-  assert.deepEqual({ ...s.bodies[0] }, { confirmDuties: true, expectedDayDuty: true, expectedDayBuildingId: 'day-building', expectedNightStoreId: 'old' });
+  await s.confirmDuties({ ...sameBuilding, dutyReviewPending: true });
+  assert.deepEqual({ ...s.bodies[0] }, { confirmDuties: true, expectedDayDuty: true, expectedDayBuildingId: 'night-building', expectedNightStoreId: 'old' });
 });
 
 test('白天调配邀请只列在职正式白天楼长和兼任楼长', async () => {
@@ -145,4 +246,16 @@ test('白天调配邀请只列在职正式白天楼长和兼任楼长', async ()
   });
   await view.prepare();
   assert.deepEqual(Array.from(view.staff.value, row => row.id), ['both', 'only-day']);
+});
+
+test('夜店管理按本栋筛选在职正式楼长，同一人不能占两家店', () => {
+  const dayManager = { ...existing, nightStores: [] };
+  const onlyNight = { ...dayManager, dayDuty: false, buildingId: null };
+  assert.equal(duties.canAssignNightStore(dayManager, 'day-building'), true);
+  assert.equal(duties.canAssignNightStore(dayManager, 'night-building'), false);
+  assert.equal(duties.canAssignNightStore({ ...dayManager, buildingId: null }, 'day-building'), false);
+  assert.equal(duties.canAssignNightStore(onlyNight, 'night-building'), true);
+  assert.equal(duties.canAssignNightStore({ ...onlyNight, nightStores: existing.nightStores }, 'open', 'open-store'), false);
+  assert.equal(duties.canAssignNightStore({ ...sameBuilding }, 'night-building', 'old'), true);
+  assert.equal(duties.canAssignNightStore({ ...dayManager, role: 'intern-building-manager' }, 'day-building'), false);
 });
