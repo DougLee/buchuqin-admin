@@ -1582,6 +1582,8 @@ export interface NightCatalogRow {
   purchaseLimitQty?: number;
   categoryId: string;
   categoryName: string;
+  categoryNeedsReview: boolean;
+  warehouseCategoryName: string | null;
   retailUnit: string;
   warehouseProductId: string | null;
   warehouseAvailable: number;

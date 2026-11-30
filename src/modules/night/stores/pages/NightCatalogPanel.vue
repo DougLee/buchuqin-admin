@@ -149,6 +149,52 @@ const form = reactive({
   status: "on-sale" as "on-sale" | "off-sale",
 });
 
+type BarcodeLookup =
+  | { state: "new" | "loading" }
+  | { state: "error"; message: string }
+  | { state: "matched"; categoryName: string; alreadyAdded: boolean };
+const barcodeLookup = ref<BarcodeLookup>({ state: "new" });
+const lookupAttempt = ref(0);
+const enteredBarcode = computed(() => open.value && !editing.value ? form.barcode.trim() : "");
+watch([effectiveCampusId, enteredBarcode, lookupAttempt], ([campus, barcode], _, onCleanup) => {
+  if (!campus || !barcode) {
+    barcodeLookup.value = { state: "new" };
+    return;
+  }
+  barcodeLookup.value = { state: "loading" };
+  let active = true;
+  const timer = window.setTimeout(async () => {
+    try {
+      const result = await api.nightCampusCatalogCandidates(campus, barcode, 1, 1, undefined, barcode);
+      if (!active) return;
+      const item = result.items[0];
+      if (result.source !== "campus" || (item && item.barcode !== barcode)) {
+        throw new Error("校区条码查询版本不匹配，请稍后重试");
+      }
+      if (!item) {
+        barcodeLookup.value = { state: "new" };
+        return;
+      }
+      const category = result.categories.find(c => c.id === item.categoryId);
+      if (!category) throw new Error("未能读取校区商品分类");
+      barcodeLookup.value = { state: "matched", categoryName: category.name, alreadyAdded: item.alreadyAdded };
+    } catch (error) {
+      if (active) barcodeLookup.value = { state: "error", message: error instanceof Error ? error.message : "校区条码查询失败" };
+    }
+  }, 250);
+  onCleanup(() => { active = false; window.clearTimeout(timer); });
+}, { flush: "sync" });
+
+const linkedEdit = computed(() => {
+  const row = editing.value;
+  if (!row) return false;
+  return row.warehouseCategoryName === undefined ? !!row.warehouseProductId : row.warehouseCategoryName !== null;
+});
+const categoryConflict = computed(() => editing.value?.categoryNeedsReview === true);
+const followsCampus = computed(() => linkedEdit.value || barcodeLookup.value.state === "matched");
+const lookupBlocksSave = computed(() => barcodeLookup.value.state === "loading" || barcodeLookup.value.state === "error"
+  || (barcodeLookup.value.state === "matched" && barcodeLookup.value.alreadyAdded));
+
 function notify(message: string, type: "success" | "error" = "success") {
   ElMessage({ message, type, showClose: true });
 }
@@ -211,16 +257,20 @@ function edit(row?: NightCatalogRow) {
 }
 
 async function save() {
+  if (saving.value || lookupBlocksSave.value) return;
   if (!form.name.trim()) return notify("请填写商品名称", "error");
   if (!(form.price > 0)) return notify("夜宵售价必须大于 0", "error");
   if (!form.retailUnit.trim()) return notify('请填写零售单位', 'error');
+  if (!followsCampus.value && !form.categoryId) return notify("请选择本校区商品分类", "error");
+  const campus = effectiveCampusId.value;
+  const category = followsCampus.value ? {} : { categoryId: form.categoryId };
   saving.value = true;
   try {
     const priceFen = yuanToFen(form.price);
     const originalFen = yuanToFen(form.originalPrice || 0);
     if (editing.value) {
       await api.updateNightCatalog(editing.value.id, {
-        categoryId: form.categoryId || undefined,
+        ...category,
         retailUnit: form.retailUnit.trim(),
         name: form.name.trim(),
         price: priceFen,
@@ -237,7 +287,7 @@ async function save() {
       });
     } else {
       await api.createNightCatalog({
-        categoryId: form.categoryId || undefined,
+        ...category,
         retailUnit: form.retailUnit.trim(),
         name: form.name.trim(),
         price: priceFen,
@@ -253,11 +303,12 @@ async function save() {
         barcode: form.barcode.trim() || undefined,
       });
     }
+    if (campus !== effectiveCampusId.value) return;
     open.value = false;
     notify(editing.value ? "夜主档已更新" : "夜主档已创建");
     await load();
   } catch (e) {
-    notify(e instanceof Error ? e.message : "保存失败", "error");
+    if (campus === effectiveCampusId.value) notify(e instanceof Error ? e.message : "保存失败", "error");
   } finally {
     saving.value = false;
   }
@@ -530,11 +581,11 @@ defineExpose({ reload: load });
       width="min(680px, calc(100vw - 32px))"
       align-center
       :close-on-click-modal="false"
+      :close-on-press-escape="!saving"
+      :show-close="!saving"
     >
       <ElForm label-position="top">
         <ElRow :gutter="16">
-          <ElCol :xs="24" :sm="12"><ElFormItem label="商品分类"><ElSelect v-model="form.categoryId" clearable filterable placeholder="留空使用夜宵专供分类" style="width:100%"><ElOption v-for="category in categories" :key="category.id" :value="category.id" :label="category.name" /></ElSelect></ElFormItem></ElCol>
-          <ElCol :xs="24" :sm="12"><ElFormItem label="零售单位"><ElInput v-model="form.retailUnit" maxlength="20" placeholder="如：听、袋、份" /></ElFormItem></ElCol>
           <ElCol :xs="24" :sm="12">
             <ElFormItem label="商品名称">
               <ElInput v-model="form.name" maxlength="60" show-word-limit />
@@ -549,6 +600,28 @@ defineExpose({ reload: load });
               />
             </ElFormItem>
           </ElCol>
+          <ElCol :xs="24" :sm="12">
+            <ElFormItem label="商品分类">
+              <div v-if="linkedEdit && editing">
+                {{ editing.categoryName }}
+                <span v-if="categoryConflict" class="category-warning">待核对，校区分类为{{ editing.warehouseCategoryName }}</span>
+                <span v-else class="muted">跟随校区商品</span>
+              </div>
+              <span v-else-if="barcodeLookup.state === 'loading'" class="muted">正在查询校区商品…</span>
+              <div v-else-if="barcodeLookup.state === 'error'" class="category-warning">
+                {{ barcodeLookup.message }}
+                <ElButton link type="primary" @click="lookupAttempt++">重试</ElButton>
+              </div>
+              <div v-else-if="barcodeLookup.state === 'matched'">
+                {{ barcodeLookup.categoryName }}
+                <span class="muted">{{ barcodeLookup.alreadyAdded ? '此商品已加入夜宵商品库' : '跟随校区商品' }}</span>
+              </div>
+              <ElSelect v-else v-model="form.categoryId" filterable placeholder="请选择本校区分类" style="width:100%">
+                <ElOption v-for="category in categories" :key="category.id" :value="category.id" :label="category.name" />
+              </ElSelect>
+            </ElFormItem>
+          </ElCol>
+          <ElCol :xs="24" :sm="12"><ElFormItem label="零售单位"><ElInput v-model="form.retailUnit" maxlength="20" placeholder="如：听、袋、份" /></ElFormItem></ElCol>
           <ElCol :xs="24" :sm="12">
             <ElFormItem label="统一夜宵售价（元）">
               <ElInputNumber v-model="form.price" :min="0.01" :precision="2" />
@@ -592,8 +665,8 @@ defineExpose({ reload: load });
         </ElRow>
       </ElForm>
       <template #footer>
-        <ElButton @click="open = false">取消</ElButton>
-        <ElButton type="primary" :loading="saving" @click="save">保存</ElButton>
+        <ElButton :disabled="saving" @click="open = false">取消</ElButton>
+        <ElButton type="primary" :loading="saving" :disabled="lookupBlocksSave" @click="save">保存</ElButton>
       </template>
     </ElDialog>
   </div>
@@ -661,6 +734,9 @@ defineExpose({ reload: load });
 .muted {
   color: var(--muted);
   font-size: 12px;
+}
+.category-warning {
+  color: var(--el-color-warning-dark-2);
 }
 @media (max-width: 760px) {
   .catalog-search {

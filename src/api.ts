@@ -1783,9 +1783,9 @@ export const api = {
     request(`/admin/notices/${id}`, { method: "DELETE" }),
 
   /* ---------- 夜宵经营（IKSW1F /admin/night/*，与白天业务完全隔离） ---------- */
-  nightCampusCatalogCandidates: (campusId: string, keyword: string, page: number, pageSize: number, categoryId?: string) =>
+  nightCampusCatalogCandidates: (campusId: string, keyword: string, page: number, pageSize: number, categoryId?: string, barcode?: string) =>
     request<PagedResponse<NightCampusCandidate> & { source: "campus"; categories: Array<{ id: string; name: string }> }>(
-      `/admin/night/catalog/candidates?source=campus&campus=${encodeURIComponent(campusId)}&keyword=${encodeURIComponent(keyword)}&page=${page}&pageSize=${pageSize}${categoryId ? `&categoryId=${encodeURIComponent(categoryId)}` : ""}`,
+      `/admin/night/catalog/candidates?source=campus&campus=${encodeURIComponent(campusId)}&keyword=${encodeURIComponent(keyword)}&page=${page}&pageSize=${pageSize}${categoryId ? `&categoryId=${encodeURIComponent(categoryId)}` : ""}${barcode ? `&barcode=${encodeURIComponent(barcode)}` : ""}`,
     ),
   importNightCampusCatalog: (campusId: string, productIds: string[]) =>
     request<{ importedCount: number; skippedCount: number }>("/admin/night/catalog/import", {

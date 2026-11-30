@@ -3,18 +3,25 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as vue from 'vue';
 const source = fs.readFileSync(new URL('../src/modules/night/stores/pages/NightCatalogPanel.vue', import.meta.url), 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
-function setup() {
-  const exports = {}, pending = [], notices = [], campus = { value: 'c' };
-  const code = ts.transpileModule(source + '\nexport { startImport, onCandidateFilter, onCandidateLoadMore, candidates, candidatePage, candidateTotal, candidateCategories, importSelection };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
-  vm.runInNewContext(code, { exports, defineExpose() {}, require(name) {
-    if (name === 'vue') return { ref: value => ({ value }), reactive: x => x, computed: fn => ({ get value() { return fn(); } }), watch() {}, onMounted() {} };
-    if (name.endsWith('/api')) return { api: { nightCampusCatalogCandidates: (...args) => new Promise((resolve, reject) => pending.push({ args, resolve, reject })) } };
+function setup(withForm = false) {
+  const exports = {}, pending = [], notices = [], writes = [], campus = vue.ref('c');
+  const code = ts.transpileModule(source + '\nexport { startImport, onCandidateFilter, onCandidateLoadMore, candidates, candidatePage, candidateTotal, candidateCategories, importSelection, edit, form, save, barcodeLookup, lookupAttempt, categoryConflict };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  vm.runInNewContext(code, { exports, window: { setTimeout: setImmediate, clearTimeout: clearImmediate }, defineExpose() {}, require(name) {
+    if (name === 'vue') return { ...vue, watch: withForm ? vue.watch : () => {}, onMounted() {} };
+    if (name.endsWith('/api')) return { api: {
+      nightCampusCatalogCandidates: (...args) => new Promise((resolve, reject) => pending.push({ args, resolve, reject })),
+      nightCatalog: async () => ({ items: [], total: 0, categories: [] }),
+      createNightCatalog: async data => writes.push(data),
+      updateNightCatalog: async (_, data) => writes.push(data),
+    } };
+    if (name.endsWith('/money')) return { fenToYuan: n => n / 100, yuanToFen: n => Math.round(n * 100) };
     if (name.endsWith('/session')) return { effectiveCampusId: campus, hasPerm: () => true };
     if (name === 'element-plus') return { ElMessage: value => notices.push(value), ElMessageBox: {} };
     return {};
   } });
-  return { ...exports, pending, campus, notices };
+  return { ...exports, pending, campus, notices, writes };
 }
 const result = (id, total = 3, alreadyAdded = false) => ({
   source: 'campus',
@@ -61,4 +68,91 @@ test('旧接口返回的官方商品无法出现在校区选品中', async () =>
   await initial;
   assert.equal(s.candidates.value.length, 0);
   assert.match(s.notices[0].message, /接口版本不匹配/);
+});
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const barcodeResult = (barcode, alreadyAdded = false) => ({
+  source: 'campus',
+  items: [{ barcode, categoryId: 'drinks', alreadyAdded }],
+  categories: [{ id: 'drinks', name: '饮品专区' }],
+});
+
+test('手工补充仅采用当前条码的精确结果，匹配商品保存时省略分类', async () => {
+  const s = setup(true);
+  s.edit();
+  Object.assign(s.form, { name: '加多宝', price: 3, categoryId: 'manual', barcode: '0123' });
+  await tick();
+  s.form.barcode = '0456';
+  await tick();
+  assert.deepEqual(s.pending[1].args, ['c', '0456', 1, 1, undefined, '0456']);
+  s.pending[0].resolve(barcodeResult('0123', true));
+  await tick();
+  await s.save();
+  assert.equal(s.writes.length, 0);
+  assert.equal(s.barcodeLookup.value.state, 'loading');
+  s.pending[1].resolve(barcodeResult('0456'));
+  await tick();
+  assert.equal(s.barcodeLookup.value.categoryName, '饮品专区');
+  await s.save();
+  assert.equal(s.writes.length, 1);
+  assert.equal('categoryId' in s.writes[0], false);
+});
+
+test('无匹配校区商品要求选择分类，已关联商品编辑价格不回传历史分类', async () => {
+  const s = setup(true);
+  s.edit();
+  Object.assign(s.form, { name: '新品', price: 5, barcode: '0001' });
+  await tick();
+  s.pending[0].resolve({ source: 'campus', items: [], categories: [] });
+  await tick();
+  await s.save();
+  assert.equal(s.writes.length, 0);
+  assert.match(s.notices[0].message, /请选择本校区商品分类/);
+  s.form.categoryId = 'biscuits';
+  await s.save();
+  assert.equal(s.writes[0].categoryId, 'biscuits');
+
+  s.edit({ id: 'night', name: '饮料', price: 500, categoryId: 'legacy', categoryName: '夜间精选',
+    warehouseProductId: 'warehouse', categoryNeedsReview: true, warehouseCategoryName: '饮品专区' });
+  assert.equal(s.categoryConflict.value, true);
+  s.form.price = 6;
+  await s.save();
+  assert.equal(s.writes[1].price, 600);
+  assert.equal('categoryId' in s.writes[1], false);
+});
+
+test('条码查询失败可重试，已加入的商品不会以新品提交', async () => {
+  const s = setup(true);
+  s.edit();
+  Object.assign(s.form, { name: '重复商品', price: 3, categoryId: 'drinks', barcode: '0123' });
+  await tick();
+  s.pending[0].reject(Error('offline'));
+  await tick();
+  assert.equal(s.barcodeLookup.value.state, 'error');
+  await s.save();
+  s.lookupAttempt.value++;
+  await tick();
+  s.pending[1].resolve(barcodeResult('0123', true));
+  await tick();
+  assert.equal(s.barcodeLookup.value.alreadyAdded, true);
+  await s.save();
+  assert.equal(s.writes.length, 0);
+});
+
+test('切换校区并重开录入弹窗后，旧校区匹配不能覆盖新结果', async () => {
+  const s = setup(true);
+  s.edit();
+  s.form.barcode = '0012';
+  await tick();
+  s.campus.value = 'next-campus';
+  await tick();
+  s.edit();
+  s.form.barcode = '0012';
+  await tick();
+  assert.equal(s.pending[1].args[0], 'next-campus');
+  s.pending[1].resolve({ source: 'campus', items: [], categories: [] });
+  await tick();
+  s.pending[0].resolve(barcodeResult('0012'));
+  await tick();
+  assert.equal(s.barcodeLookup.value.state, 'new');
 });
