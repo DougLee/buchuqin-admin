@@ -210,7 +210,7 @@ function withQuery(...parts: (string | undefined)[]): string {
   return query ? `?${query}` : "";
 }
 
-async function request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+export async function request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const session = requestSession();
   const { skipActiveCampus = false, ...fetchOptions } = options;
   // IKJA7Y 页内校区切换：多校区授权账号选中的校区统一注入 ?campus=
@@ -238,6 +238,18 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
       response.status,
     );
   return body.data;
+}
+
+/** 代拿凭证按订单与校区授权读取，不生成公开链接。 */
+export async function parcelPhotoBlob(id: string, campus: string): Promise<Blob> {
+  const session = requestSession();
+  const path = "/api/v1/admin/parcel/photos/" + encodeURIComponent(id) + "?campus=" + encodeURIComponent(campus);
+  const response = await fetch(path, { headers: session.headers, cache: "no-store" });
+  session.check(response);
+  if (!response.ok) throw new Error("凭证读取失败（" + response.status + "）");
+  const blob = await response.blob();
+  session.assertCurrent();
+  return blob;
 }
 
 /** 后台账号密码登录（IK9JHP：test-login 演示通道已下线）。 */

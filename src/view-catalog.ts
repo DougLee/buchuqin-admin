@@ -1,4 +1,4 @@
-import type { Component } from "vue";
+import { defineAsyncComponent, type Component } from "vue";
 import Dashboard from "./pages/Dashboard.vue";
 import Restock from "./pages/RestockPage.vue";
 import Purchase from "./pages/PurchasePage.vue";
@@ -43,6 +43,7 @@ function mergeViewRegistries(...registries: Record<string, Component>[]) {
   return merged;
 }
 const coreViews: Record<string, Component> = {
+  "parcel/Console": defineAsyncComponent(() => import("./modules/parcel/ParcelConsole.vue")),
   dashboard: Dashboard, restock: Restock, purchase: Purchase, reports: Reports,
   "campus-report": CampusReport, "battle-map": BattleMap, featured: Featured,
   "campus-config": CampusConfig, "after-sales": AfterSales, accounts: Accounts, "rbac-roles": Roles, "rbac-menus": Menus,
