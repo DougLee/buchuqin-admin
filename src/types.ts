@@ -29,6 +29,8 @@ export interface ListQuery extends PageQuery {
   deliveryMode?: string;
   /** 角色筛选（IKD6FG：履约人员列表）。 */
   role?: string;
+  duty?: ManagerDuty;
+  dutyReview?: "pending";
   /** 创建时间起止（IKJ9XQ 对账：订单列表，YYYY-MM-DD，北京时间日界）。 */
   start?: string;
   end?: string;
@@ -256,6 +258,7 @@ export interface Order {
   }>;
 }
 
+export type ManagerDuty = "day" | "night" | "both";
 export interface Staff {
   id: string;
   campusId: string;
@@ -265,6 +268,9 @@ export interface Staff {
   staffNo: string;
   buildingId: string | null;
   building: string | null;
+  dayDuty?: boolean;
+  dutyReviewPending?: boolean;
+  nightStores?: { id: string; buildingId: string; building: { name: string } }[];
   status: string;
   completedToday: number;
   onTimeRate: number;
@@ -285,6 +291,12 @@ export interface StaffWriteBody {
   status: string;
   phone?: string | null;
   buildingId?: string | null;
+  dayDuty?: boolean;
+  nightStoreId?: string | null;
+  expectedNightStoreId?: string | null;
+  expectedDayDuty?: boolean;
+  expectedDayBuildingId?: string | null;
+  confirmDuties?: boolean;
 }
 
 /** 首页 Banner（IK9RX2）：后台管理视图，color 为预置主题键或自定义 hex。 */

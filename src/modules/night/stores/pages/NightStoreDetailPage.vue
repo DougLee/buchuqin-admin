@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { useRoute, useRouter } from "vue-router";
 import { api, fetchAllPages } from "../../../../api";
+import { nightStoreOccupied } from "../../../organization/staff/duties";
 import { effectiveCampusId, hasPerm, sessionUser } from "../../../../session";
 import NightLoadError from '../../NightLoadError.vue';
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
@@ -60,8 +61,7 @@ async function load() {
     const result = await api.nightStoreDetail(storeId);
     if (generation !== loadGeneration) return;
     detail.value = result;
-    // 基础信息 Tab 的换楼长下拉（懒加载一次；loadManagers 自带 detail 判空与去重）
-    void loadManagers();
+    if (activeTab.value === "basic" && canWrite.value) void loadManagers(result.campusId, generation);
   } catch (e) {
     if (generation === loadGeneration) loadError.value = e instanceof Error ? e.message : '店铺详情加载失败';
   } finally {
@@ -91,24 +91,24 @@ watch(detail, (d) => {
 });
 const managers = ref<Staff[]>([]);
 const managersLoading = ref(false);
-async function loadManagers() {
-  if (managers.value.length || !detail.value) return;
+async function loadManagers(campusId: string, generation: number) {
   managersLoading.value = true;
   try {
     // 后端 assertManager：仅本校区在职正式楼长（building-manager）可经营夜宵店
-    managers.value = await fetchAllPages(
+    const candidates = await fetchAllPages(
       (q) =>
         api.staff({
           ...q,
           role: "building-manager",
-          campusId: detail.value!.campusId,
+          campusId,
         }),
       100,
     );
+    if (generation === loadGeneration) managers.value = candidates;
   } catch (e) {
-    notify(e instanceof Error ? e.message : "楼长列表加载失败", "error");
+    if (generation === loadGeneration) notify(e instanceof Error ? e.message : "楼长列表加载失败", "error");
   } finally {
-    managersLoading.value = false;
+    if (generation === loadGeneration) managersLoading.value = false;
   }
 }
 const managerChanged = computed(
@@ -121,11 +121,12 @@ async function saveBasic() {
     return notify("佣金比例须在 0~100 之间", "error");
   saving.value = true;
   try {
-    const body: { commissionRate?: number; managerStaffId?: string | null } =
-      {};
+    const body: Parameters<typeof api.updateNightStore>[1] = {};
     if (rate !== detail.value.commissionRate) body.commissionRate = rate;
-    if (managerChanged.value)
+    if (managerChanged.value) {
       body.managerStaffId = basicForm.managerStaffId || null;
+      body.expectedManagerStaffId = detail.value.manager?.id ?? null;
+    }
     if (!Object.keys(body).length) {
       notify("没有需要保存的变更");
       return;
@@ -147,7 +148,7 @@ async function saveBasic() {
     } else if (body.managerStaffId) {
       try {
         await ElMessageBox.confirm(
-          "换绑将斩断原楼长与店铺的关联（交接语义：换人前应先完成清算）。确认换绑？",
+          "保存后夜店订单和提醒将归给新负责人，白天楼栋分工按员工管理中的设置执行。确认交接？",
           "换绑楼长",
           {
             type: "warning",
@@ -589,7 +590,7 @@ async function loadLiq() {
 watch(activeTab, (tab) => {
   if (tab === "stock" && !txnsAll.value.length) void loadTxns();
   if (tab === "liquidation" && !liq.value) void loadLiq();
-  if (tab === "basic") void loadManagers();
+  if (tab === "basic" && detail.value && canWrite.value) void loadManagers(detail.value.campusId, loadGeneration);
 });
 const liqCommissionRows = computed(() =>
   Object.entries(liq.value?.commission ?? {}).map(([key, amount]) => {
@@ -690,6 +691,7 @@ const saving = ref(false);
                     :key="s.id"
                     :label="`${s.name}（${s.staffNo}）`"
                     :value="s.id"
+                    :disabled="s.id !== detail.manager?.id && nightStoreOccupied(s, storeId)"
                   />
                 </ElSelect>
               </ElFormItem>

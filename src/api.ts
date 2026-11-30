@@ -177,6 +177,8 @@ function listQuery(query?: ListQuery): string {
     // 全量断链审计（2026-09-05）：履约人员角色筛选——types/loader/后端三处
     // 早已支持，唯独此处白名单漏拼，role 从未上请求（同 IKDCDP 病灶第四例）
     query.role ? `role=${encodeURIComponent(query.role)}` : "",
+    query.duty ? `duty=${encodeURIComponent(query.duty)}` : "",
+    query.dutyReview ? `dutyReview=${encodeURIComponent(query.dutyReview)}` : "",
     // IKRSJ1 #93：列表排序（售价/批发价升降序）——第五例同病灶（ego 排序
     // 实测抓出：types/loader/后端三处齐备，唯独此处漏拼，点击排序从未上请求）
     query.sortBy ? `sortBy=${encodeURIComponent(query.sortBy)}` : "",
@@ -883,7 +885,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(data),
     }),
-  updateStaff: (id: string, data: StaffWriteBody) =>
+  updateStaff: (id: string, data: Partial<StaffWriteBody>) =>
     request<Staff>(`/admin/staff/${id}`, {
       method: "PATCH",
       body: JSON.stringify(data),
@@ -1550,7 +1552,9 @@ export const api = {
     ),
   /* ---------- RBAC 蛋词体系（2026-09-19，对齐 cool-admin）：授权上下文/角色/菜单 ---------- */
   /** 当前账号有效授权（登录/切校区后拉取，session.loadRbac 消费）。 */
-  rbacPermmenu: () => request<RbacMe>("/admin/rbac/permmenu"),
+  rbacPermmenu: (campusId?: string) => request<RbacMe>(
+    `/admin/rbac/permmenu${withQuery(campusId ? `campus=${encodeURIComponent(campusId)}` : "")}`,
+  ),
   /** 业务 capability 字典+当前账号持有情况（IKKRMR 下发 / IKKRMY 前端消费：
    *  判权唯一真源在服务端输出裁剪，此处仅驱动列/区块隐藏与目录展示）。 */
   rbacCapabilities: () =>
@@ -1801,10 +1805,11 @@ export const api = {
   reviewNightInventory: (id: string, approved: boolean, reason: string, liability?: { responsibility: "platform" | "manager"; compensationAmount: number }) => request(`/admin/night/inventory-reports/${id}/review`, { method: "POST", body: JSON.stringify({ approved, reason, ...liability }) }),
   /** 校区由通用 request 注入 ?campus=（campusScope 校验授权集）。 */
   /** 店铺列表（status=open/paused/closed/suspended）。 */
-  nightStores: (status?: string, page = 1, pageSize = 20) =>
+  nightStores: (status?: string, page = 1, pageSize = 20, campusId?: string) =>
     request<PagedResponse<NightStoreRow>>(
       `/admin/night/stores${withQuery(
         status ? `status=${status}` : "",
+        campusId ? `campus=${encodeURIComponent(campusId)}` : "",
         `page=${page}`,
         `pageSize=${pageSize}`,
       )}`,
@@ -1831,6 +1836,7 @@ export const api = {
       status?: "closed" | "suspended";
       /** 换楼长：Staff id；null/''=解绑（招募中） */
       managerStaffId?: string | null;
+      expectedManagerStaffId?: string | null;
       commissionRate?: number;
     },
   ) =>

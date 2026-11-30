@@ -12,6 +12,7 @@ import {
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import { rateText, nightStoreStatus } from "../../night-shared";
+import { nightStoreOccupied } from "../../../organization/staff/duties";
 import NightCatalogPanel from "./NightCatalogPanel.vue";
 import NightOpeningPanel from "./NightOpeningPanel.vue";
 import NightInventoryPanel from "./NightInventoryPanel.vue";
@@ -93,24 +94,27 @@ const campusOptions = ref<{ id: string; name: string }[]>([]);
 const buildings = ref<Building[]>([]);
 const managers = ref<Staff[]>([]);
 const optionsLoading = ref(false);
+let optionsGeneration = 0;
 
 async function loadCreateOptions(campusId: string) {
+  const generation = ++optionsGeneration;
+  optionsLoading.value = !!campusId;
   buildings.value = [];
   managers.value = [];
   if (!campusId) return;
-  optionsLoading.value = true;
   try {
     const [b, m1, m2] = await Promise.all([
       fetchAllPages((q) => api.buildings({ ...q, campusId })),
       fetchAllPages((q) => api.staff({ ...q, role: "building-manager", campusId }), 100),
       fetchAllPages((q) => api.staff({ ...q, role: "intern-building-manager", campusId }), 100),
     ]);
+    if (generation !== optionsGeneration) return;
     buildings.value = b;
     managers.value = [...m1, ...m2];
   } catch (e) {
-    notify(e instanceof Error ? e.message : "楼栋/楼长选项加载失败", "error");
+    if (generation === optionsGeneration) notify(e instanceof Error ? e.message : "楼栋/楼长选项加载失败", "error");
   } finally {
-    optionsLoading.value = false;
+    if (generation === optionsGeneration) optionsLoading.value = false;
   }
 }
 
@@ -330,6 +334,7 @@ onMounted(load);
               :key="s.id"
               :label="managerLabel(s)"
               :value="s.id"
+              :disabled="nightStoreOccupied(s)"
             />
           </ElSelect>
         </ElFormItem>
