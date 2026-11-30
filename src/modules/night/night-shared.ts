@@ -26,7 +26,7 @@ export const NIGHT_ORDER_STATUS: Record<string, { text: string; tag: NightTagTyp
   delivered: { text: "已送达", tag: "success" },
   completed: { text: "已完成", tag: "success" },
   cancelled: { text: "已取消", tag: "info" },
-  cancelling: { text: "退款处理中", tag: "warning" },
+  cancelling: { text: "已申请取消", tag: "info" },
   refunded: { text: "已退款", tag: "danger" },
   exception: { text: "支付异常", tag: "danger" },
 };
