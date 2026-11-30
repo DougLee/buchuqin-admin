@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import NightLoadError from '../../NightLoadError.vue';
 import { ElMessage, ElMessageBox } from "element-plus";
 import { api } from "../../../../api";
@@ -37,6 +37,10 @@ const sourceLabels: Record<NightCatalogRow["source"], string> = {
   manual: "手动创建",
 };
 const categories = ref<Array<{ id: string; name: string }>>([]);
+const canImportSelected = computed(() => hasPerm("POST /admin/night/catalog/import"));
+const canSyncOnSale = computed(() => hasPerm("POST /admin/night/catalog/sync-on-sale"));
+const canBatchStatus = computed(() => hasPerm("POST /admin/night/catalog/batch-status"));
+let campusGeneration = 0;
 function search() {
   if (page.value !== 1) page.value = 1;
   else void load();
@@ -56,6 +60,8 @@ const candidatePage = ref(1),
 /** IKTWMM：导入弹窗换统一商品选择器（remote 勾选形态）——
  *  选中集用 {商品id:1} 勾选语义（组件 multiple+simple 约定），导入取键集 */
 const importSelection = ref<Record<string, number>>({});
+type ImportMode = "selected" | "on-sale";
+const importing = ref<ImportMode | null>(null);
 const candidateFilter = ref({ categoryId: "all", keyword: "" });
 const loadingMoreCandidates = ref(false);
 const selectedIds = computed(() => Object.keys(importSelection.value));
@@ -112,22 +118,26 @@ async function onCandidateLoadMore() {
   loadingMoreCandidates.value = true;
   await loadCandidates({ append: true });
 }
-async function importSelected() {
+async function importCatalog(mode: ImportMode) {
   const campus = effectiveCampusId.value;
-  if (!campus || !selectedIds.value.length || saving.value) return;
-  saving.value = true;
+  const generation = campusGeneration;
+  if (!campus || !importOpen.value || importing.value) return;
+  const ids = selectedIds.value;
+  if (mode === "selected" && (!canImportSelected.value || !ids.length || ids.length > 100)) return;
+  if (mode === "on-sale" && !canSyncOnSale.value) return;
+  importing.value = mode;
   try {
-    const r = await api.importNightCampusCatalog(campus, selectedIds.value);
-    if (campus !== effectiveCampusId.value) return;
+    const r = mode === "on-sale"
+      ? await api.syncOnSaleNightCampusCatalog(campus)
+      : await api.importNightCampusCatalog(campus, ids);
+    if (generation !== campusGeneration) return;
     importOpen.value = false;
-    notify(
-      `已导入 ${r.importedCount} 种，跳过已加入 ${r.skippedCount} 种。请确认夜宵售价后上架。`,
-    );
+    notify(`新增 ${r.importedCount} 种，跳过已加入的 ${r.skippedCount} 种。${r.importedCount ? "请确认夜宵售价后上架。" : ""}`);
     await load();
   } catch (e) {
-    notify(e instanceof Error ? e.message : "导入失败", "error");
+    if (generation === campusGeneration) notify(e instanceof Error ? e.message : "导入失败", "error");
   } finally {
-    saving.value = false;
+    if (generation === campusGeneration) importing.value = null;
   }
 }
 
@@ -205,8 +215,17 @@ function asCatalog(row: unknown) {
 }
 
 let loadGeneration = 0;
+const catalogTable = ref<{ clearSelection(): void } | null>(null);
+const selectedCatalogIds = ref<string[]>([]);
+type SaleStatus = "on-sale" | "off-sale";
+const batchStatus = ref<SaleStatus | null>(null);
+function selectCatalog(items: NightCatalogRow[]) {
+  selectedCatalogIds.value = items.map(row => row.id);
+}
 async function load() {
   const generation = ++loadGeneration;
+  catalogTable.value?.clearSelection();
+  selectedCatalogIds.value = [];
   loadError.value = '';
   if (!effectiveCampusId.value) {
     rows.value = [];
@@ -315,6 +334,7 @@ async function save() {
 }
 
 async function toggleStatus(row: NightCatalogRow) {
+  if (batchStatus.value) return;
   try {
     await api.updateNightCatalog(row.id, {
       status: row.status === "on-sale" ? "off-sale" : "on-sale",
@@ -326,6 +346,31 @@ async function toggleStatus(row: NightCatalogRow) {
   }
 }
 
+async function changeSelectedStatus(status: SaleStatus) {
+  const campus = effectiveCampusId.value;
+  const ids = [...selectedCatalogIds.value];
+  if (!campus || !ids.length || !canBatchStatus.value || batchStatus.value || loading.value || loadError.value) return;
+  const generation = campusGeneration;
+  const listGeneration = loadGeneration;
+  const action = status === "on-sale" ? "上架" : "下架";
+  batchStatus.value = status;
+  try {
+    await ElMessageBox.confirm(`确定在夜宵商品库${action}勾选的 ${ids.length} 种商品？`, `批量${action}`, {
+      type: "warning", confirmButtonText: `确认${action}`, cancelButtonText: "取消",
+    });
+    if (generation !== campusGeneration || listGeneration !== loadGeneration || !canBatchStatus.value) return;
+    const r = await api.batchNightCatalogStatus(campus, ids, status);
+    if (generation !== campusGeneration) return;
+    notify(`已${action} ${r.updatedCount} 种，跳过已是目标状态的 ${r.skippedCount} 种。`);
+    await load();
+  } catch (e) {
+    if (generation === campusGeneration && e !== "cancel" && e !== "close")
+      notify(e instanceof Error ? e.message : `批量${action}失败`, "error");
+  } finally {
+    if (generation === campusGeneration) batchStatus.value = null;
+  }
+}
+
 watch([page, pageSize], load);
 watch(importOpen, (visible) => {
   if (visible) return;
@@ -333,14 +378,20 @@ watch(importOpen, (visible) => {
   importLoading.value = false; loadingMoreCandidates.value = false;
 });
 watch(effectiveCampusId, () => {
+  campusGeneration++;
+  importing.value = null;
+  batchStatus.value = null;
   candidateGeneration++;
   candidates.value = []; candidateCategories.value = []; candidateTotal.value = 0;
   importOpen.value = false;
   open.value = false;
   importSelection.value = {};
   categories.value = [];
+  rows.value = [];
+  total.value = 0;
   resetFilters();
-});
+}, { flush: "sync" });
+onBeforeUnmount(() => { campusGeneration++; });
 onMounted(load);
 
 defineExpose({ reload: load });
@@ -426,8 +477,21 @@ defineExpose({ reload: load });
       </section>
       <section class="admin-table-panel" aria-label="夜主档列表">
         <div class="catalog-actions">
+          <div v-if="canBatchStatus" class="catalog-batch">
+            <span class="muted" aria-live="polite">本页已选 {{ selectedCatalogIds.length }} 种</span>
+            <ElButton
+              :disabled="!selectedCatalogIds.length || !!batchStatus || loading || !!loadError"
+              :loading="batchStatus === 'on-sale'"
+              @click="changeSelectedStatus('on-sale')"
+            >批量上架</ElButton>
+            <ElButton
+              :disabled="!selectedCatalogIds.length || !!batchStatus || loading || !!loadError"
+              :loading="batchStatus === 'off-sale'"
+              @click="changeSelectedStatus('off-sale')"
+            >批量下架</ElButton>
+          </div>
           <ElButton
-            v-if="hasPerm('POST /admin/night/catalog/import')"
+            v-if="canImportSelected || canSyncOnSale"
             type="primary"
             @click="startImport"
             >从校区商品导入</ElButton
@@ -440,11 +504,14 @@ defineExpose({ reload: load });
           >
         </div>
         <ElTable
+          ref="catalogTable"
           v-loading="loading"
           :data="rows"
           row-key="id"
           empty-text="暂无夜主档商品——先建主档，再回各店铺配置楼栋商品"
+          @selection-change="selectCatalog"
         >
+          <ElTableColumn v-if="canBatchStatus" type="selection" width="48" />
           <ElTableColumn label="商品" min-width="240">
             <template #default="{ row }">
               <div class="catalog-name">
@@ -523,6 +590,7 @@ defineExpose({ reload: load });
                 v-if="hasPerm('PATCH /admin/night/catalog/:id')"
                 link
                 :type="row.status === 'on-sale' ? 'danger' : 'success'"
+                :disabled="!!batchStatus"
                 @click="toggleStatus(asCatalog(row))"
                 >{{ row.status === "on-sale" ? "下架" : "上架" }}</ElButton
               >
@@ -541,6 +609,8 @@ defineExpose({ reload: load });
       title="从校区商品导入"
       width="min(780px, calc(100vw - 32px))"
       :close-on-click-modal="false"
+      :close-on-press-escape="!importing"
+      :show-close="!importing"
     >
       <ElAlert
         title="以校区日常售价作为初始价。导入后默认为下架，请确认夜宵售价后上架。"
@@ -564,16 +634,25 @@ defineExpose({ reload: load });
           @load-more="onCandidateLoadMore"
         />
       </div>
-      <template #footer
-        ><ElButton @click="importOpen = false">取消</ElButton
-        ><ElButton
-          type="primary"
-          :loading="saving"
-          :disabled="!selectedIds.length || selectedIds.length > 100"
-          @click="importSelected"
-          >导入已选 {{ selectedIds.length }} 种</ElButton
-        ></template
-      >
+      <template #footer>
+        <div class="catalog-import-actions">
+          <ElButton
+            v-if="canSyncOnSale"
+            class="sync-all"
+            :loading="importing === 'on-sale'"
+            :disabled="!!importing"
+            @click="importCatalog('on-sale')"
+          >一键同步全部在售校区商品</ElButton>
+          <ElButton :disabled="!!importing" @click="importOpen = false">取消</ElButton>
+          <ElButton
+            v-if="canImportSelected"
+            type="primary"
+            :loading="importing === 'selected'"
+            :disabled="!!importing || !selectedIds.length || selectedIds.length > 100"
+            @click="importCatalog('selected')"
+          >导入已选 {{ selectedIds.length }} 种</ElButton>
+        </div>
+      </template>
     </ElDialog>
     <ElDialog
       v-model="open"
@@ -701,9 +780,25 @@ defineExpose({ reload: load });
 .catalog-search :deep(.el-input) {
   flex: 1 1 220px;
 }
-.catalog-actions {
+.catalog-actions,
+.catalog-import-actions,
+.catalog-batch {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.catalog-actions, .catalog-import-actions {
   justify-content: flex-end;
+}
+.catalog-batch, .sync-all {
+  margin-right: auto;
+}
+.catalog-actions :deep(.el-button + .el-button),
+.catalog-import-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+.catalog-actions {
   margin-bottom: 12px;
 }
 .catalog-name {

@@ -1796,6 +1796,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ campusId, productIds, source: "campus" }),
     }),
+  syncOnSaleNightCampusCatalog: (campusId: string) =>
+    request<{ importedCount: number; skippedCount: number }>("/admin/night/catalog/sync-on-sale", {
+      method: "POST",
+      body: JSON.stringify({ campusId }),
+    }),
+  batchNightCatalogStatus: (campusId: string, productIds: string[], status: "on-sale" | "off-sale") =>
+    request<{ updatedCount: number; skippedCount: number }>("/admin/night/catalog/batch-status", {
+      method: "POST",
+      body: JSON.stringify({ campusId, productIds, status }),
+    }),
   nightStockRequests: (status = "", storeId = "", filters: { keyword?: string; from?: string; to?: string } = {}) => request<import("./types").NightStockRequest[]>(`/admin/night/stock-orders?status=${encodeURIComponent(status)}&storeId=${encodeURIComponent(storeId)}&${nightFilterQuery(filters)}`),
   reviewNightStock: (id: string, approved: boolean, reason: string) => request(`/admin/night/stock-orders/${id}/review`, { method: "POST", body: JSON.stringify({ approved, reason }) }),
   shipNightStock: (id: string) => request(`/admin/night/stock-orders/${id}/ship`, { method: "POST" }),

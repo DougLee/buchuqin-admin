@@ -5,20 +5,21 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import * as vue from 'vue';
 const source = fs.readFileSync(new URL('../src/modules/night/stores/pages/NightCatalogPanel.vue', import.meta.url), 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
-function setup(withForm = false) {
+function setup(withForm = false, mocks = {}) {
   const exports = {}, pending = [], notices = [], writes = [], campus = vue.ref('c');
-  const code = ts.transpileModule(source + '\nexport { startImport, onCandidateFilter, onCandidateLoadMore, candidates, candidatePage, candidateTotal, candidateCategories, importSelection, edit, form, save, barcodeLookup, lookupAttempt, categoryConflict };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  const code = ts.transpileModule(source + '\nexport { startImport, onCandidateFilter, onCandidateLoadMore, candidates, candidatePage, candidateTotal, candidateCategories, importSelection, edit, form, save, barcodeLookup, lookupAttempt, categoryConflict, importOpen, importCatalog, selectCatalog, changeSelectedStatus, selectedCatalogIds, page };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
   vm.runInNewContext(code, { exports, window: { setTimeout: setImmediate, clearTimeout: clearImmediate }, defineExpose() {}, require(name) {
-    if (name === 'vue') return { ...vue, watch: withForm ? vue.watch : () => {}, onMounted() {} };
+    if (name === 'vue') return { ...vue, watch: withForm ? vue.watch : () => {}, onMounted() {}, onBeforeUnmount() {} };
     if (name.endsWith('/api')) return { api: {
       nightCampusCatalogCandidates: (...args) => new Promise((resolve, reject) => pending.push({ args, resolve, reject })),
       nightCatalog: async () => ({ items: [], total: 0, categories: [] }),
       createNightCatalog: async data => writes.push(data),
       updateNightCatalog: async (_, data) => writes.push(data),
+      ...mocks.api,
     } };
     if (name.endsWith('/money')) return { fenToYuan: n => n / 100, yuanToFen: n => Math.round(n * 100) };
-    if (name.endsWith('/session')) return { effectiveCampusId: campus, hasPerm: () => true };
-    if (name === 'element-plus') return { ElMessage: value => notices.push(value), ElMessageBox: {} };
+    if (name.endsWith('/session')) return { effectiveCampusId: campus, hasPerm: mocks.hasPerm ?? (() => true) };
+    if (name === 'element-plus') return { ElMessage: value => notices.push(value), ElMessageBox: { confirm: mocks.confirm } };
     return {};
   } });
   return { ...exports, pending, campus, notices, writes };
@@ -155,4 +156,69 @@ test('切换校区并重开录入弹窗后，旧校区匹配不能覆盖新结�
   s.pending[0].resolve(barcodeResult('0012'));
   await tick();
   assert.equal(s.barcodeLookup.value.state, 'new');
+});
+
+test('全量同步在筛选和勾选时仍只传校区，等待期间重复点击只提交一次', async () => {
+  const calls = [];
+  let finish;
+  const s = setup(true, { api: {
+    syncOnSaleNightCampusCatalog: (...args) => {
+      calls.push(args);
+      return new Promise(resolve => { finish = resolve; });
+    },
+  } });
+  const initial = s.startImport();
+  s.pending[0].resolve(result('sku'));
+  await initial;
+  s.onCandidateFilter({ categoryId: 'one-category', keyword: '茶' });
+  s.importSelection.value = { sku: 1 };
+  const first = s.importCatalog('on-sale');
+  await s.importCatalog('on-sale');
+  await s.importCatalog('selected');
+  assert.deepEqual(calls, [['c']]);
+  finish({ importedCount: 120, skippedCount: 7 });
+  await first;
+  assert.equal(s.importOpen.value, false);
+  assert.match(s.notices[0].message, /新增 120 种，跳过已加入的 7 种/);
+});
+
+test('勾选批量上下架只操作本页勾选项，刷新及翻页清空选中项', async () => {
+  const calls = [];
+  const s = setup(true, { confirm: async () => {}, api: {
+    batchNightCatalogStatus: async (campus, ids, status) => {
+      calls.push([campus, Array.from(ids), status]);
+      return { updatedCount: 1, skippedCount: 1 };
+    },
+  } });
+  for (const status of ['on-sale', 'off-sale']) {
+    s.selectCatalog([{ id: 'a' }, { id: 'b' }]);
+    await s.changeSelectedStatus(status);
+    assert.equal(s.selectedCatalogIds.value.length, 0);
+  }
+  s.selectCatalog([{ id: 'old-page' }]);
+  s.page.value++;
+  await tick();
+  await s.changeSelectedStatus('on-sale');
+  assert.deepEqual(calls, [['c', ['a', 'b'], 'on-sale'], ['c', ['a', 'b'], 'off-sale']]);
+  assert.match(s.notices[0].message, /已上架 1 种/);
+  assert.match(s.notices[1].message, /已下架 1 种/);
+});
+
+test('批量操作确认期间切校区、换页或取消都不会发出修改', async () => {
+  let proceed, cancel;
+  const calls = [];
+  const s = setup(true, { confirm: () => new Promise((resolve, reject) => { proceed = resolve; cancel = reject; }),
+    api: { batchNightCatalogStatus: (...args) => calls.push(args) } });
+  for (const change of ['campus', 'page', 'cancel']) {
+    s.selectCatalog([{ id: 'old' }]);
+    const first = s.changeSelectedStatus('off-sale');
+    await s.changeSelectedStatus('on-sale');
+    if (change === 'campus') { s.campus.value = 'c2'; s.campus.value = 'c'; }
+    if (change === 'page') s.page.value++;
+    await tick();
+    if (change === 'cancel') cancel('cancel'); else proceed();
+    await first;
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(s.notices.length, 0);
 });
