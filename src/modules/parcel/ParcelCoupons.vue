@@ -18,6 +18,7 @@ const loading = ref(false),
   saving = ref(false),
   formError = ref(""),
   open = ref(false);
+const increasingStock = ref(false);
 const target = ref<Coupon>(),
   userId = ref("");
 const config = ref<Config>();
@@ -44,9 +45,12 @@ const budget = computed(() => {
     p?.platformCouponBps == null
   )
     return;
-  const campus =
-    Math.round((form.amount * p.campusCouponBps) / 10000) * form.stock;
-  return { campus, platform: form.amount * form.stock - campus };
+  const count =
+    increasingStock.value && target.value
+      ? Math.max(0, form.stock - target.value.stock)
+      : form.stock;
+  const campus = Math.round((form.amount * p.campusCouponBps) / 10000) * count;
+  return { campus, platform: form.amount * count - campus };
 });
 async function load() {
   const id = ++seq;
@@ -74,14 +78,26 @@ async function load() {
   }
 }
 function create() {
+  increasingStock.value = false;
   Object.assign(form, blank());
   target.value = undefined;
   formError.value = "";
   open.value = true;
 }
 function issue(item: Coupon) {
+  increasingStock.value = false;
+  form.amount = item.amount;
+  form.stock = 1;
   target.value = item;
   userId.value = "";
+  formError.value = "";
+  open.value = true;
+}
+function increaseStock(item: Coupon) {
+  target.value = item;
+  form.amount = item.amount;
+  form.stock = item.stock + 1;
+  increasingStock.value = true;
   formError.value = "";
   open.value = true;
 }
@@ -90,7 +106,15 @@ async function submit() {
   formError.value = "";
   saving.value = true;
   try {
-    if (target.value)
+    if (increasingStock.value && target.value) {
+      await parcel(
+        props.campus,
+        "coupons/" + encodeURIComponent(target.value.id) + "/stock",
+        {},
+        "POST",
+        { stock: form.stock },
+      );
+    } else if (target.value)
       await parcel(
         props.campus,
         "coupons/" + encodeURIComponent(target.value.id) + "/issue",
@@ -108,7 +132,13 @@ async function submit() {
       });
     }
     open.value = false;
-    ElMessage.success(target.value ? "已定向发放" : "已创建优惠券");
+    ElMessage.success(
+      increasingStock.value
+        ? "已增加发放总量"
+        : target.value
+          ? "已定向发放"
+          : "已创建优惠券",
+    );
     await load();
   } catch (e) {
     formError.value = messageOf(e);
@@ -207,6 +237,16 @@ onMounted(async () => {
                   >定向发放</ElButton
                 >
                 <ElButton
+                  v-if="
+                    canParcel('POST', 'coupons/:id/stock') &&
+                    new Date(c.endsAt).getTime() > Date.now()
+                  "
+                  link
+                  type="primary"
+                  @click="increaseStock(c)"
+                  >增加总量</ElButton
+                >
+                <ElButton
                   v-if="canParcel('POST', 'coupons/:id/stop')"
                   link
                   :disabled="saving"
@@ -228,13 +268,28 @@ onMounted(async () => {
   </section>
   <ElDialog
     v-model="open"
-    :title="target ? '定向发放 · ' + target.name : '创建代拿券'"
+    :title="
+      target
+        ? (increasingStock ? '增加总量 · ' : '定向发放 · ') + target.name
+        : '创建代拿券'
+    "
     width="min(590px, 96vw)"
     :close-on-click-modal="false"
   >
     <form class="parcel-dialog" @submit.prevent="submit">
       <fieldset :disabled="saving">
-        <label v-if="target" class="parcel-field"
+        <label v-if="increasingStock && target" class="parcel-field">
+          调整后的发放总量（原 {{ target.stock }} 张）
+          <input
+            required
+            type="number"
+            :min="target.stock + 1"
+            :max="2147483647"
+            step="1"
+            v-model.number="form.stock"
+          />
+        </label>
+        <label v-else-if="target" class="parcel-field"
           >接收用户 ID<input required v-model.trim="userId"
         /></label>
         <div v-else class="parcel-grid">
@@ -284,16 +339,19 @@ onMounted(async () => {
             </select></label
           >
         </div>
-        <p v-if="!target && budget" class="parcel-note">
-          按券面全额使用估算，校区承担 ¥{{ fenToYuan(budget.campus) }}，平台承担
-          ¥{{ fenToYuan(budget.platform) }}。
+        <p v-if="budget" class="parcel-note">
+          {{
+            increasingStock ? "本次新增券" : target ? "本次定向发放" : "本批券"
+          }}按券面全额使用估算，校区承担 ¥{{
+            fenToYuan(budget.campus)
+          }}，平台承担 ¥{{ fenToYuan(budget.platform) }}。
         </p>
         <p v-if="formError" role="alert" class="parcel-error">
           {{ formError }}
         </p>
         <div class="parcel-actions">
           <ElButton native-type="submit" type="primary" :loading="saving">{{
-            target ? "确认发放" : "创建优惠券"
+            increasingStock ? "确认增加" : target ? "确认发放" : "创建优惠券"
           }}</ElButton
           ><ElButton @click="open = false">取消</ElButton>
         </div>
