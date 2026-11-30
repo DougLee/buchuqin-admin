@@ -528,9 +528,15 @@ export const api = {
     request<PagedResponse<Product>>(
       `/admin/inventory${withQuery(listQuery(query))}`,
     ),
-  inventoryTxns: (productId?: string, query?: ListQuery) =>
+  inventoryTxns: (productId?: string, query?: ListQuery & { productName?: string; type?: string; operator?: string }) =>
     request<PagedResponse<InventoryTxn>>(
-      `/admin/inventory/txns${withQuery(productId ? `productId=${productId}` : "", listQuery(query))}`,
+      `/admin/inventory/txns${withQuery(
+        listQuery(query),
+        productId && `productId=${encodeURIComponent(productId)}`,
+        query?.productName && `productName=${encodeURIComponent(query.productName)}`,
+        query?.type && `type=${encodeURIComponent(query.type)}`,
+        query?.operator && `operator=${encodeURIComponent(query.operator)}`,
+      )}`,
     ),
   stockIn: (
     data: { productId: string; quantity: number; reason: string },
