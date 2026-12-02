@@ -2,6 +2,8 @@
 import { computed, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { fenToYuan } from "../../utils/money";
+import { ApiRequestError } from "../../api";
+import ScaledInput from "./ScaledInput.vue";
 import { fmtDateTime } from "../../utils/datetime";
 import AdminPagination from "../../shared/ui/AdminPagination.vue";
 import {
@@ -31,6 +33,14 @@ const loading = ref(false),
   reference = ref(""),
   paymentStatus = ref<"paid" | "processing" | "failed">("paid"),
   paymentError = ref("");
+const bankAmount = ref<number>();
+const attemptId = ref("");
+const mayReconcile = ref(false);
+const reconciled = ref(false);
+watch([paymentStatus, bankAmount, reference], () => {
+  mayReconcile.value = reconciled.value = false;
+  paymentError.value = "";
+});
 const dialogOpen = computed({
   get: () => !!target.value,
   set: (open: boolean) => {
@@ -99,16 +109,33 @@ const metrics = computed(() => {
     ["成功退款金额", "¥" + fenToYuan(s.refundAmount)],
   ];
 });
+function historicReceipt(b: Bill) {
+  return (
+    b.status === "paid" &&
+    b.transferAmount == null &&
+    b.issuedPayable != null &&
+    b.issuedPayable > b.payable
+  );
+}
 function payable(b: Bill) {
   return (
-    b.payable > 0 &&
+    (b.issuedPayable ?? b.payable) > 0 &&
     b.role !== "platform" &&
-    ["payable", "processing"].includes(b.status)
+    (historicReceipt(b) ||
+      ["payable", "processing", "no_payment"].includes(b.status))
   );
 }
 function start(b: Bill) {
   target.value = b;
-  reference.value = "";
+  attemptId.value =
+    b.status === "processing"
+      ? b.transferAttemptId || b.id
+      : crypto.randomUUID();
+  reference.value =
+    b.status === "processing" || historicReceipt(b) ? b.reference || "" : "";
+  bankAmount.value =
+    b.status === "processing" ? (b.transferAmount ?? undefined) : undefined;
+  mayReconcile.value = reconciled.value = false;
   paymentStatus.value = "paid";
   paymentError.value = "";
 }
@@ -118,20 +145,31 @@ async function save() {
   saving.value = true;
   paymentError.value = "";
   try {
-    await parcel(
+    const saved = await parcel<Bill>(
       props.campus,
       "bills/" + encodeURIComponent(b.id) + "/pay",
       {},
       "POST",
-      { reference: reference.value.trim(), status: paymentStatus.value },
+      {
+        reference: reference.value.trim(),
+        status: paymentStatus.value,
+        attemptId: attemptId.value,
+        actualAmount: paymentStatus.value === "failed" ? 0 : bankAmount.value,
+        expectedPayable: b.payable,
+        reconciled: mayReconcile.value && reconciled.value,
+      },
     );
     target.value = undefined;
     ElMessage.success(
-      paymentStatus.value === "paid" ? "已登记实际付款" : "已记录付款核对状态",
+      saved.status === "paid"
+        ? "已登记实付 ¥" + fenToYuan(saved.transferAmount)
+        : "已记录付款核对状态",
     );
     await load();
   } catch (e) {
     paymentError.value = messageOf(e);
+    mayReconcile.value = e instanceof ApiRequestError && e.status === 409;
+    reconciled.value = false;
   } finally {
     saving.value = false;
   }
@@ -223,16 +261,24 @@ watch([page, pageSize], load, { immediate: true });
               <th>本期净额</th>
               <th>期初结转</th>
               <th>期末结转</th>
-              <th>应付款</th>
+              <th>应付 / 银行流水金额</th>
               <th>状态 / 凭证</th>
               <th>操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="b in rows" :key="b.id">
-              <td>{{ b.period }}</td>
+              <td>
+                {{ b.period }}<small>{{ b.id }}</small>
+              </td>
               <td>{{ partyName[b.role] || b.role }} · {{ b.payee }}</td>
-              <td>¥{{ fenToYuan(b.amount) }}</td>
+              <td>
+                ¥{{ fenToYuan(b.amount) }}
+                <small v-for="source in b.differenceSources" :key="source.id">
+                  {{ source.period }} 付款差额 ¥{{ fenToYuan(source.amount) }} ·
+                  {{ source.id }}
+                </small>
+              </td>
               <td>¥{{ fenToYuan(b.carryIn) }}</td>
               <td>
                 ¥{{ fenToYuan(b.carryOut) }}
@@ -245,7 +291,37 @@ watch([page, pageSize], load, { immediate: true });
                   · 待抵回 ¥{{ fenToYuan(b.outstandingAdvance) }}
                 </small>
               </td>
-              <td>¥{{ fenToYuan(b.payable) }}</td>
+              <td>
+                应付 ¥{{ fenToYuan(b.payable) }}
+                <small v-if="b.status === 'processing'">{{
+                  b.transferAmount == null
+                    ? "已发起，原流水金额待核"
+                    : "已发起 ¥" + fenToYuan(b.transferAmount) + "，到账待核"
+                }}</small>
+                <small v-if="historicReceipt(b)"
+                  >原账已登记付款，银行实付待核</small
+                >
+                <small v-else-if="b.status === 'paid'"
+                  >实付 ¥{{ fenToYuan(b.transferAmount ?? b.payable) }}</small
+                >
+                <small
+                  v-if="
+                    b.status === 'paid' &&
+                    b.transferAmount != null &&
+                    b.transferAmount !== b.payable
+                  "
+                >
+                  {{ b.payable > b.transferAmount ? "待补" : "应抵回" }} ¥{{
+                    fenToYuan(Math.abs(b.payable - b.transferAmount))
+                  }}
+                  ·
+                  {{
+                    b.differenceBillId
+                      ? "已计入账单 " + b.differenceBillId
+                      : "待计入后续周账"
+                  }}
+                </small>
+              </td>
               <td>
                 {{ billStatus[b.status] || b.status
                 }}<small v-if="b.reference"
@@ -259,7 +335,13 @@ watch([page, pageSize], load, { immediate: true });
                   type="primary"
                   @click="start(b)"
                   >{{
-                    b.status === "processing" ? "核对付款" : "登记付款结果"
+                    historicReceipt(b)
+                      ? "复核原付款流水"
+                      : b.status === "processing"
+                        ? "核对付款"
+                        : b.status === "no_payment"
+                          ? "补录已转账"
+                          : "登记付款结果"
                   }}</ElButton
                 >
               </td>
@@ -280,6 +362,8 @@ watch([page, pageSize], load, { immediate: true });
     title="登记付款结果"
     width="min(460px, 96vw)"
     :close-on-click-modal="false"
+    :close-on-press-escape="!saving"
+    :show-close="!saving"
   >
     <form v-if="target" class="parcel-dialog" @submit.prevent="save">
       <p>
@@ -287,10 +371,16 @@ watch([page, pageSize], load, { immediate: true });
           fenToYuan(target.payable)
         }}
       </p>
+      <p v-if="historicReceipt(target)" class="parcel-note">
+        原账已登记付款，登记前应付曾被调减。请按原银行流水补录已付金额，勿再次转账。
+      </p>
       <label class="parcel-field"
         >付款核对结果<select v-model="paymentStatus">
           <option value="paid">已核实到账</option>
-          <option v-if="target.status !== 'processing'" value="processing">
+          <option
+            v-if="target.status !== 'processing' && !historicReceipt(target)"
+            value="processing"
+          >
             已发起，结果待核
           </option>
           <option v-if="target.status === 'processing'" value="failed">
@@ -298,6 +388,14 @@ watch([page, pageSize], load, { immediate: true });
           </option>
         </select></label
       >
+      <label v-if="paymentStatus !== 'failed'" class="parcel-field">
+        {{
+          paymentStatus === "processing"
+            ? "银行已发起金额（元）"
+            : "银行实付金额（元）"
+        }}
+        <ScaledInput required label="银行流水金额（元）" v-model="bankAmount" />
+      </label>
       <label class="parcel-field"
         >已核实的付款流水号或凭证编号<input
           required
@@ -310,10 +408,22 @@ watch([page, pageSize], load, { immediate: true });
       <p v-if="paymentError" role="alert" class="parcel-error">
         {{ paymentError }}
       </p>
+      <label v-if="mayReconcile" class="parcel-field">
+        <span
+          ><input type="checkbox" v-model="reconciled" required />
+          已复核银行流水，按上述金额登记。</span
+        >
+      </label>
       <div class="parcel-actions">
-        <ElButton type="primary" native-type="submit" :loading="saving"
+        <ElButton
+          type="primary"
+          native-type="submit"
+          :loading="saving"
+          :disabled="mayReconcile && !reconciled"
           >保存核对结果</ElButton
-        ><ElButton @click="dialogOpen = false">取消</ElButton>
+        ><ElButton :disabled="saving" @click="dialogOpen = false"
+          >取消</ElButton
+        >
       </div>
     </form>
   </ElDialog>

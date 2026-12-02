@@ -144,6 +144,10 @@ export interface ParcelOrder {
   trades?: { id: string; kind: string; amount: number; status: string }[];
   finance?: {
     review?: string;
+    pendingAllocation?: number | null;
+    pendingRefundPayer?: Party | null;
+    pendingRefundGoodwill?: boolean | null;
+    pendingIndependentIssue?: boolean;
     requestedRefund: number;
     frozenUntil?: string;
     campusCost: number;
@@ -176,6 +180,12 @@ export interface Bill {
   reference?: string;
   period: string;
   payable: number;
+  issuedPayable?: number | null;
+  transferAmount?: number | null;
+  transferAttemptId?: string | null;
+  transferRecordedAt?: string | null;
+  differenceBillId?: string | null;
+  differenceSources?: { id: string; period: string; amount: number }[];
   carryIn: number;
   carryOut: number;
   advanceAdded?: number;

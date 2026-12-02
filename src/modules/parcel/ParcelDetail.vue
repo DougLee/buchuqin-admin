@@ -29,9 +29,19 @@ interface Posting {
 interface Detail extends ParcelOrder {
   pickupScreenshot?: string;
   photos?: { id: string; stage: string }[];
-  refunds?: { id: string; tradeId: string; amount: number; status: string }[];
+  refunds?: Refund[];
   postings?: Posting[];
 }
+interface Refund {
+  id: string;
+  tradeId: string;
+  amount: number;
+  status: string;
+  gatewayStatus?: string | null;
+  merchantRefundNo?: string | null;
+}
+const retryReason = ref<Record<string, string>>({});
+const retrying = ref("");
 const detail = ref<Detail>();
 const error = ref(""),
   loading = ref(false);
@@ -57,6 +67,8 @@ const eventName: Record<string, string> = {
   assign: "邀请接手",
   downgrade: "调整交付方式",
   refund: "核定退款",
+  "refund-allocation-pending": "退款等待分笔核定",
+  "retry-refund": "重办已关闭退款",
   respond: "受理异常",
   plan: "记录处置方案",
   report: "反馈问题",
@@ -185,6 +197,32 @@ async function changed() {
   emit("changed");
   await load();
 }
+async function retryRefund(line: Refund) {
+  const reason = retryReason.value[line.id]?.trim();
+  if (!reason || retrying.value) return;
+  retrying.value = line.id;
+  try {
+    await parcel(
+      props.campus,
+      "orders/" + encodeURIComponent(props.id) + "/action",
+      {},
+      "POST",
+      {
+        action: "retry-refund",
+        lineId: line.id,
+        expectedRefundNo: line.merchantRefundNo || line.id,
+        reason,
+      },
+    );
+    delete retryReason.value[line.id];
+    ElMessage.success("已登记退款重办");
+    await changed();
+  } catch (e) {
+    ElMessage.error(messageOf(e));
+  } finally {
+    retrying.value = "";
+  }
+}
 onMounted(load);
 onBeforeUnmount(() => {
   active = false;
@@ -241,11 +279,39 @@ onBeforeUnmount(() => {
             }}
             · {{ transactionStatus[t.status] || t.status }} · {{ t.id }}
           </p>
-          <p v-for="r in detail.refunds" :key="r.id">
+          <div v-for="r in detail.refunds" :key="r.id">
             退款 ¥{{ fenToYuan(r.amount) }} ·
-            {{ transactionStatus[r.status] || r.status }} · 原交易
+            {{
+              r.gatewayStatus === "CLOSED"
+                ? "微信已关闭退款"
+                : transactionStatus[r.status] || r.status
+            }}
+            · 原交易
             {{ r.tradeId }}
-          </p>
+            <form
+              v-if="
+                r.status === 'failed' &&
+                (!r.gatewayStatus || r.gatewayStatus === 'CLOSED') &&
+                canParcel('POST', 'orders/:id/action')
+              "
+              class="parcel-actions"
+              @submit.prevent="retryRefund(r)"
+            >
+              <label
+                >重办依据
+                <input
+                  v-model.trim="retryReason[r.id]"
+                  required
+                  maxlength="500"
+              /></label>
+              <ElButton
+                native-type="submit"
+                :loading="retrying === r.id"
+                :disabled="!!retrying || !retryReason[r.id]"
+                >核对微信结果并重办</ElButton
+              >
+            </form>
+          </div>
           <p v-if="detail.finance">
             核定累计退款 ¥{{ fenToYuan(detail.finance.requestedRefund) }} ·
             校区优惠成本 ¥{{ fenToYuan(detail.finance.campusCost) }} ·
@@ -253,6 +319,9 @@ onBeforeUnmount(() => {
           </p>
           <p v-if="detail.finance?.review" class="parcel-error">
             款项待核 · {{ detail.finance.review }}
+          </p>
+          <p v-if="detail.finance?.pendingIndependentIssue && detail.issueStatus === 'open'" class="parcel-note">
+            此单另有履约异常，完成退款分配后仍需处理。
           </p>
           <p v-for="p in detail.postings" :key="p.id">
             {{ partyName[p.role] || p.role }} · {{ p.payee }} · ¥{{

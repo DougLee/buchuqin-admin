@@ -42,18 +42,25 @@ const actions = computed(() => {
     result.push("handoff-ready");
   if (o.mode === "room" && ["accepted", "delivering"].includes(o.status))
     result.push("downgrade");
-  if (o.runnerId && ["delivering", "delivered"].includes(o.status))
+  if (
+    o.runnerId &&
+    o.custodianId === o.runnerId &&
+    ((o.status === "delivered" && o.deliveredAt && o.deliveryPhoto) ||
+      (o.status === "delivering" &&
+        o.events?.every((e) => e.kind !== "takeover")))
+  )
     result.push("confirm");
   if (["waiting", "accepted", "delivering", "delivered"].includes(o.status))
     result.push("terminate");
   if (
     o.status === "completed" ||
-    (o.status === "closed" && o.finance?.review?.includes("两笔交易"))
+    (o.status === "closed" && o.finance?.pendingAllocation != null)
   )
     result.push("refund");
   if (o.issueStatus === "open") {
     if (!o.issueRespondedAt) result.push("respond");
-    result.push("plan", "resolve");
+    result.push("plan");
+    if (o.finance?.pendingAllocation == null) result.push("resolve");
   }
   return result;
 });
@@ -84,11 +91,28 @@ function newForm() {
     tip: undefined as number | undefined,
     full: false,
     goodwill: false,
-    payer: "platform" as Party,
+    payer: "" as Party | "",
     amount: undefined as number | undefined,
   };
 }
 const form = reactive(newForm());
+const pendingAmount = computed(() => props.order.finance?.pendingAllocation);
+const closedAllocation = computed(
+  () => props.order.status === "closed" && pendingAmount.value != null,
+);
+const originalLiability = computed(() => {
+  const finance = props.order.finance;
+  if (
+    props.order.status === "completed" &&
+    finance?.pendingAllocation != null &&
+    finance.pendingRefundPayer != null &&
+    finance.pendingRefundGoodwill != null
+  )
+    return {
+      payer: finance.pendingRefundPayer,
+      goodwill: finance.pendingRefundGoodwill,
+    };
+});
 const needsProof = computed(
   () => action.value === "takeover" || action.value === "handoff-ready",
 );
@@ -139,6 +163,11 @@ watch(action, (value) => {
         ? ""
         : "before_pickup";
   if (value === "assign") void loadRunners();
+  if (value === "refund" && pendingAmount.value != null) {
+    form.amount = pendingAmount.value;
+    form.allocate = true;
+    if (originalLiability.value) Object.assign(form, originalLiability.value);
+  }
 });
 async function submit() {
   if (saving.value || !actions.value.includes(action.value)) return;
@@ -175,25 +204,50 @@ async function submit() {
     case "plan":
       body.needsHandoff = form.needsHandoff;
       break;
-    case "refund":
-      if (!form.full && form.allocate && twoPaid.value) {
+    case "refund": {
+      const pending = pendingAmount.value != null;
+      const full = !closedAllocation.value && form.full;
+      if (!closedAllocation.value) {
+        body.full = full;
+        const goodwill =
+          pending && full
+            ? false
+            : (originalLiability.value?.goodwill ?? form.goodwill);
+        body.goodwill = goodwill;
+        if (!full || goodwill) {
+          const payer = goodwill
+            ? "platform"
+            : (originalLiability.value?.payer ?? form.payer);
+          if (!payer) {
+            failed.value = "请选择退款承担方，或勾选平台关怀退款";
+            return;
+          }
+          body.payer = payer;
+          if (pending && !originalLiability.value) body.confirmLiability = true;
+        }
+      }
+      if (full) break;
+      const amount = pendingAmount.value ?? form.amount;
+      if (amount == null || !Number.isSafeInteger(amount) || amount < 0) {
+        failed.value = "请填写应退累计现金金额";
+        return;
+      }
+      body.amount = amount;
+      if (pending || (form.allocate && twoPaid.value)) {
         if (
           form.base == null ||
           form.tip == null ||
-          form.base + form.tip !== form.amount
+          form.base < 0 ||
+          form.tip < 0 ||
+          form.base + form.tip !== amount
         ) {
           failed.value = "两笔原交易的累计退款合计须等于应退累计金额";
           return;
         }
         body.allocations = { base: form.base, tip: form.tip };
       }
-      Object.assign(body, {
-        full: form.full,
-        goodwill: form.goodwill,
-        payer: form.goodwill ? "platform" : form.payer,
-      });
-      if (!form.full) body.amount = form.amount;
       break;
+    }
   }
   if (needsProof.value && !file.value && !form.reference.trim()) {
     failed.value = "请上传实物交接照片，或填写可核实的凭据/情况说明";
@@ -264,7 +318,7 @@ async function submit() {
         </div>
         <template v-if="action === 'takeover'">
           <p class="parcel-note">
-            请在本人已与当前保管人当面交接实物后登记。接管完成后仍须跟进包裹去向。
+            请在本人当面接到包裹后登记。需要继续配送时，请指派接手人并确认实物交接。最终配送人须重新送达并拍照。
           </p>
           <label class="parcel-field"
             >实际交接地点<input
@@ -341,36 +395,72 @@ async function submit() {
           已确定需要实物接管</label
         >
         <div v-if="action === 'refund'">
-          <div class="parcel-actions">
-            <label
-              ><input type="checkbox" v-model="form.full" /> 全额退款</label
+          <p v-if="closedAllocation" class="parcel-note">
+            订单已终止，请按终止时核定的金额补录两笔原交易的退款分配。
+          </p>
+          <p v-else-if="pendingAmount != null" class="parcel-note">
+            <template v-if="form.full"
+              >将退还全部实付金额，并按服务问题全退重新核算分成和优惠券。</template
             >
+            <template v-else-if="originalLiability"
+              >请按已核定的退款承担方补录两笔分配。</template
+            >
+            <template v-else
+              >这笔历史退款缺少承担记录，请核实承担方或确认平台关怀后补录两笔分配。</template
+            >
+          </p>
+          <div v-if="!closedAllocation" class="parcel-actions">
             <label
-              ><input type="checkbox" v-model="form.goodwill" />
+              ><input type="checkbox" v-model="form.full" />
+              {{
+                pendingAmount != null ? "改为服务问题全额退款" : "全额退款"
+              }}</label
+            >
+            <label v-if="pendingAmount == null || !form.full"
+              ><input
+                type="checkbox"
+                v-model="form.goodwill"
+                :disabled="!!originalLiability"
+              />
               履约正常，平台承担关怀退款</label
             >
           </div>
           <div class="parcel-grid">
-            <label v-if="!form.full" class="parcel-field"
+            <label v-if="closedAllocation || !form.full" class="parcel-field"
               >应退累计现金金额（元）<ScaledInput
                 label="应退累计金额"
                 required
+                :disabled="pendingAmount != null"
                 v-model="form.amount"
             /></label>
-            <label v-if="!form.goodwill && !form.full" class="parcel-field"
-              >部分退款承担方<select v-model="form.payer">
+            <label
+              v-if="!closedAllocation && !form.goodwill && !form.full"
+              class="parcel-field"
+              >部分退款承担方<select
+                v-model="form.payer"
+                required
+                :disabled="!!originalLiability"
+              >
+                <option value="" disabled>请选择承担方</option>
                 <option v-for="p in parties" :key="p" :value="p">
                   {{ partyName[p] }}
                 </option>
               </select></label
             >
           </div>
-          <template v-if="!form.full && twoPaid"
-            ><label
+          <template
+            v-if="
+              closedAllocation ||
+              (!form.full && (pendingAmount != null || twoPaid))
+            "
+            ><label v-if="pendingAmount == null"
               ><input type="checkbox" v-model="form.allocate" />
               已核实两笔原交易的退款分配</label
             >
-            <div v-if="form.allocate" class="parcel-grid">
+            <div
+              v-if="pendingAmount != null || form.allocate"
+              class="parcel-grid"
+            >
               <label class="parcel-field"
                 >原服务费累计退款（元）<ScaledInput
                   required
