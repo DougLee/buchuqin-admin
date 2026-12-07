@@ -36,9 +36,9 @@ export interface Station {
   name: string;
   payee: string;
   enabled: boolean;
-  openAt: string;
-  cutoffAt: string;
-  closeAt: string;
+  openAt?: string;
+  cutoffAt?: string;
+  closeAt?: string;
   needName?: boolean;
   needPhone?: boolean;
 }
@@ -51,8 +51,9 @@ export interface BuildingRule {
   requirement: string;
 }
 export interface Settings {
-  openAt: string;
-  closeAt: string;
+  open?: boolean;
+  openAt?: string;
+  closeAt?: string;
   pickupMinutes?: number;
   limit?: number;
   tips: number[];

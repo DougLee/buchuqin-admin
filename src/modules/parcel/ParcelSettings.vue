@@ -55,19 +55,24 @@ async function load() {
   try {
     const data = await parcel<Config>(props.campus, "config");
     const base: Settings = {
-      openAt: "",
-      closeAt: "",
+      open: true,
+      pickupMinutes: 45,
+      responseMinutes: 15,
+      planMinutes: 30,
+      handoffMinutes: 20,
+      limit: 3,
       primaryContact: "",
       backupContact: "",
-      tips: [],
+      tips: [100, 200, 300],
       stations: [],
       buildings: [],
       prices: {},
     };
     const s = Object.assign(base, data.settings);
+    s.open = s.open !== false;
     s.stations ||= [];
     s.prices ||= {};
-    s.tips ||= [];
+    s.tips = s.tips?.length ? s.tips : [100, 200, 300];
     data.buildings ||= [];
     for (const size of sizes) s.prices[size] ||= {};
     const saved = new Map((s.buildings || []).map((b) => [b.id, b]));
@@ -103,11 +108,8 @@ function addStation() {
   settings.value?.stations.push({
     id: crypto.randomUUID(),
     name: "",
-    enabled: false,
+    enabled: true,
     payee: "",
-    openAt: "",
-    cutoffAt: "",
-    closeAt: "",
   });
 }
 function ruleFor(size: Size, mode: Mode, party: Party): Split {
@@ -157,7 +159,14 @@ async function save() {
       if (values.some((v) => !/^\d+(\.\d{1,2})?$/.test(v) || yuanToFen(v) <= 0))
         throw new Error("每个加价金额须大于零，最多两位小数");
       s.tips = [...new Set(values.map(yuanToFen))];
-      await parcel(props.campus, "config", {}, "PUT", { settings: s });
+      const payload: Settings = {
+        ...s,
+        open: s.open !== false,
+        openAt: undefined,
+        closeAt: undefined,
+        stations: s.stations.map(({ openAt: _o, cutoffAt: _c, closeAt: _e, ...st }) => st),
+      };
+      await parcel(props.campus, "config", {}, "PUT", { settings: payload });
     } else {
       await parcel(props.campus, "platform", {}, "PUT", { platform: p });
     }
@@ -187,13 +196,13 @@ onMounted(load);
     <fieldset v-if="section === 'campus'" :disabled="!canEditCampus || saving">
       <section class="parcel-block">
         <h2>营业与值班</h2>
+        <div class="parcel-actions" style="margin-bottom: 12px">
+          <label
+            ><input type="checkbox" v-model="settings.open" />
+            代拿业务营业中（开启即接单，关闭即打烊，无需设置营业时间）</label
+          >
+        </div>
         <div class="parcel-grid">
-          <label class="parcel-field"
-            >营业开始<input v-model="settings.openAt" type="time"
-          /></label>
-          <label class="parcel-field"
-            >营业结束<input v-model="settings.closeAt" type="time"
-          /></label>
           <label
             v-for="[key, label] in durationFields"
             :key="key"
@@ -227,15 +236,6 @@ onMounted(load);
             /></label>
             <label class="parcel-field"
               >驿站收款主体<input v-model.trim="station.payee"
-            /></label>
-            <label class="parcel-field"
-              >开始取件<input v-model="station.openAt" type="time"
-            /></label>
-            <label class="parcel-field"
-              >停止接新单<input v-model="station.cutoffAt" type="time"
-            /></label>
-            <label class="parcel-field"
-              >停止取件<input v-model="station.closeAt" type="time"
             /></label>
           </div>
           <div class="parcel-actions">
