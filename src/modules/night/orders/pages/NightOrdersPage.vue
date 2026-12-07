@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onActivated, onDeactivated, onMounted, reactive, ref, watch } from "vue";
 import NightLoadError from '../../NightLoadError.vue';
 import { ElMessage, ElMessageBox } from "element-plus";
 import { api, fetchAllPages } from "../../../../api";
@@ -7,6 +7,7 @@ import { effectiveCampusId, hasPerm } from "../../../../session";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import { nightOrderStatus } from "../../night-shared";
+import { canStartRefund, refundView } from "../refund-view";
 import type { NightOrderDetail, NightOrderRow, NightStoreRow } from "../../../../types";
 import { fenToYuan, yuanToFen } from "../../../../utils/money";
 import { fmtDateTime } from '../../../../utils/datetime';
@@ -24,12 +25,16 @@ const STATUS_TABS = [
   { key: "delivered", label: "已送达" },
   { key: "completed", label: "已完成" },
   { key: "cancelled", label: "已取消" },
-  { key: "cancelling", label: "取消退款中" },
+  { key: "cancelling", label: "已申请取消" },
   { key: "refunded", label: "已退款" },
   { key: "exception", label: "支付异常" },
 ];
 
 const rows = ref<NightOrderRow[]>([]);
+const refundClock = ref(Date.now());
+const displayRows = computed(() => rows.value.map(row => ({
+  ...row, refundDisplay: row.refund ? refundView(row.refund, refundClock.value) : null,
+})));
 const loading = ref(false);
 const loadError = ref('');
 const page = ref(1);
@@ -45,7 +50,7 @@ let listGeneration = 0;
 let storesGeneration = 0;
 let detailGeneration = 0;
 
-function notify(message: string, type: "success" | "error" = "success") {
+function notify(message: string, type: "success" | "error" | "warning" = "success") {
   ElMessage({ message, type, showClose: true });
 }
 
@@ -68,7 +73,7 @@ async function loadStores() {
   }
 }
 
-async function load() {
+async function load(quiet = false) {
   const generation = ++listGeneration;
   loadError.value = '';
   if (!effectiveCampusId.value) {
@@ -76,7 +81,7 @@ async function load() {
     total.value = 0;
     return;
   }
-  loading.value = true;
+  if (!quiet) loading.value = true;
   try {
     const r = await api.nightOrders({
       storeId: storeId.value || undefined,
@@ -100,11 +105,19 @@ async function load() {
 /* ---------- 详情抽屉 ---------- */
 const drawerOpen = ref(false);
 const detail = ref<NightOrderDetail | null>(null);
+const detailRefund = computed(() => detail.value?.refund ? refundView(detail.value.refund, refundClock.value) : null);
+const afterSaleText = computed(() => {
+  const state = detail.value?.afterSaleStatus;
+  if (!state) return "";
+  if (state === "refund-processing") return detail.value?.refund ? "" : "退款记录待核对";
+  return ({ requested: "用户已申请售后", resolved: "已处理", rejected: "已驳回", withdrawn: "用户已撤销" }[state] || state);
+});
 const detailLoading = ref(false);
 const detailError = ref('');
 const detailTarget = ref<NightOrderRow | null>(null);
 async function openDetail(row: NightOrderRow) {
   const generation = ++detailGeneration;
+  refundClock.value = Date.now();
   detailTarget.value = row;
   detailError.value = '';
   drawerOpen.value = true;
@@ -121,10 +134,12 @@ async function openDetail(row: NightOrderRow) {
 }
 const items = computed(() => detail.value?.items ?? []);
 const timeline = computed(() => detail.value?.timeline ?? []);
+let detailRead = 0;
 async function reloadDetail(id: string, generation: number) {
   if (generation !== detailGeneration || detail.value?.id !== id) return;
+  const read = ++detailRead;
   const result = await api.nightOrderDetail(id);
-  if (generation === detailGeneration && detail.value?.id === id) detail.value = result;
+  if (generation === detailGeneration && read === detailRead && detail.value?.id === id) detail.value = result;
 }
 const rejecting = ref(false);
 async function rejectAfterSale() {
@@ -149,6 +164,7 @@ const refundForm = reactive({
   reason: "",
 });
 function openRefund(row: NightOrderRow) {
+  if (!canStartRefund(row) || refundSaving.value) return;
   detail.value = null;
   void openDetailKeep(row);
   refundForm.mode = "full";
@@ -186,10 +202,9 @@ const productRefundCap = computed(() =>
 );
 const refundSaving = ref(false);
 watch(() => refundForm.mode, mode => { if (mode !== "full") refundForm.restock = false; if (mode === 'fee') refundForm.refundDeliveryFee = true; });
-const refundStateText = (state: string) => ({ requested: "等待提交", submitting: "渠道受理中", processing: "退款处理中", unknown: "结果待核对", succeeded: "退款已到账", failed: "退款未完成" }[state] || state);
 const syncing = ref(false);
 async function syncRefund() {
-  if (!detail.value || syncing.value) return;
+  if (!detail.value || !detailRefund.value?.canSync || syncing.value) return;
   syncing.value = true;
   const id = detail.value.id, generation = detailGeneration;
   try { await api.nightRefundSync(id); await reloadDetail(id, generation); await load(); }
@@ -202,6 +217,9 @@ async function submitRefund() {
     notify("订单详情尚未加载完成", "error");
     return;
   }
+  if (!canStartRefund(detail.value)) return notify("该订单已有退款记录，请查看原申请。", "warning");
+  const id = detail.value.id;
+  const generation = detailGeneration;
   const body: {
     productRefund?: number;
     refundDeliveryFee?: boolean;
@@ -224,7 +242,9 @@ async function submitRefund() {
       return notify(`退款金额不可超过商品净实收 ¥${fenToYuan(productRefundCap.value)}`, "error");
     body.productRefund = amount;
   }
+  refundSaving.value = true;
   try {
+    try {
     await ElMessageBox.confirm(
       `将发起${refundForm.mode === 'fee' ? '仅配送费退款' : refundForm.mode === "partial" ? "部分退款" : "整单商品退款"}${
         refundForm.refundDeliveryFee ? "（含配送费）" : ""
@@ -232,15 +252,15 @@ async function submitRefund() {
       "夜宵订单退款",
       { type: "warning", confirmButtonText: "确认退款", cancelButtonText: "取消" },
     );
-  } catch {
-    return;
-  }
-  refundSaving.value = true;
-  try {
-    const result = await api.nightOrderRefund(detail.value.id, body);
-    notify(result.refundStatus === "succeeded" ? "退款已到账，库存与佣金已同步" : result.refundStatus === "failed" ? result.message || "退款未完成，订单和库存保持原状态" : "退款正在核对，请在详情查看进度", result.refundStatus === "failed" ? "error" : "success");
+    } catch { return; }
+    if (!refundOpen.value || generation !== detailGeneration || detail.value?.id !== id) return;
+    const result = await api.nightOrderRefund(id, body);
+    if (generation !== detailGeneration) return;
+    const view = refundView({ status: result.refundStatus, message: result.message });
+    notify(view.description ? `${view.label}。${view.description}` : view.label, view.alert || "success");
     refundOpen.value = false;
-    drawerOpen.value = false;
+    if (view.alert) await openDetail(detail.value);
+    else drawerOpen.value = false;
     await load();
   } catch (e) {
     notify(e instanceof Error ? e.message : "退款失败", "error");
@@ -258,12 +278,43 @@ function fmtTime(value?: string | null) {
   return fmtDateTime(value);
 }
 
-watch([page, pageSize], load);
+function statusText(order: NightOrderRow) {
+  const fallback = nightOrderStatus(order.status).text;
+  return order.status === "cancelling" ? fallback : order.statusText || fallback;
+}
+
+function pendingRefund(order: NightOrderRow) {
+  return !!order.refund && !["failed", "succeeded"].includes(order.refund.status);
+}
+const active = ref(true);
+onActivated(() => { active.value = true; });
+onDeactivated(() => { active.value = false; });
+const hasPendingRefund = computed(() => rows.value.some(pendingRefund)
+  || !!(drawerOpen.value && detail.value && pendingRefund(detail.value)));
+watch([active, hasPendingRefund], ([visible, pending], _, onCleanup) => {
+  if (!visible || !pending) return;
+  let refreshing = false;
+  async function refresh() {
+    if (document.hidden || refreshing || loading.value || detailLoading.value || syncing.value || refundOpen.value) return;
+    refreshing = true;
+    try {
+      refundClock.value = Date.now();
+      const reads: Promise<void>[] = [load(true)];
+      if (drawerOpen.value && detail.value && pendingRefund(detail.value)) reads.push(reloadDetail(detail.value.id, detailGeneration));
+      await Promise.allSettled(reads);
+    } finally { refreshing = false; }
+  }
+  const timer = window.setInterval(refresh, 60_000);
+  document.addEventListener("visibilitychange", refresh);
+  onCleanup(() => { window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); });
+});
+
+watch([page, pageSize], () => void load());
 watch([storeId, status, date, afterSaleStatus], () => {
   page.value = 1;
   void load();
 });
-watch(effectiveCampusId, () => { storeId.value = ''; stores.value = []; page.value = 1; drawerOpen.value = false; detail.value = null; detailGeneration++; void load(); void loadStores(); });
+watch(effectiveCampusId, () => { storeId.value = ''; stores.value = []; page.value = 1; drawerOpen.value = false; refundOpen.value = false; detail.value = null; detailGeneration++; void load(); void loadStores(); });
 onMounted(() => {
   void load();
   void loadStores();
@@ -309,14 +360,14 @@ onMounted(() => {
             clearable
           />
           <ElSelect v-model="afterSaleStatus" clearable placeholder="全部售后状态" style="width: 170px">
-            <ElOption label="用户待处理售后" value="requested" /><ElOption label="退款处理中" value="refund-processing" /><ElOption label="售后已处理" value="resolved" /><ElOption label="售后已驳回" value="rejected" /><ElOption label="用户已撤销" value="withdrawn" />
+            <ElOption label="用户待处理售后" value="requested" /><ElOption label="已发起退款" value="refund-processing" /><ElOption label="售后已处理" value="resolved" /><ElOption label="售后已驳回" value="rejected" /><ElOption label="用户已撤销" value="withdrawn" />
           </ElSelect>
         </div>
       </section>
       <section class="admin-table-panel" aria-label="夜宵订单列表">
         <ElTable
           v-loading="loading"
-          :data="rows"
+          :data="displayRows"
           row-key="id"
           @row-click="(row) => openDetail(asOrder(row))"
           empty-text="暂无夜宵订单"
@@ -357,10 +408,10 @@ onMounted(() => {
           <ElTableColumn label="状态" width="100">
             <template #default="{ row }">
               <ElTag :type="nightOrderStatus(row.status).tag">{{
-                row.statusText || nightOrderStatus(row.status).text
+                statusText(asOrder(row))
               }}</ElTag>
-              <ElTag v-if="row.afterSaleStatus === 'requested'" size="small" type="warning">待处理售后</ElTag>
-              <ElTag v-else-if="row.afterSaleStatus === 'refund-processing'" size="small" type="warning">退款核对中</ElTag>
+              <ElTag v-if="row.refundDisplay?.alert" size="small" :type="row.refundDisplay.alert === 'error' ? 'danger' : 'warning'">{{ row.refundDisplay.label }}</ElTag>
+              <ElTag v-else-if="row.afterSaleStatus === 'requested'" size="small" type="warning">待处理售后</ElTag>
               <ElTag v-if="row.afterSaleOverdue" size="small" type="danger" style="margin-top: 4px">超24h未处理</ElTag>
               <ElTag v-else-if="row.afterSaleEscalated" size="small" type="danger" style="margin-top: 4px">已转交平台</ElTag>
             </template>
@@ -380,13 +431,12 @@ onMounted(() => {
               <ElButton
                 v-if="
                   hasPerm('POST /admin/night/orders/:id/refund') &&
-                  (!row.refund || (row.refund.status === 'failed' && row.refund.kind === 'admin')) &&
-                  ['pending-accept', 'delivering', 'delivered', 'completed', 'exception'].includes(row.status)
+                  canStartRefund(asOrder(row))
                 "
                 link
                 type="danger"
                 @click.stop="openRefund(asOrder(row))"
-                >退款</ElButton
+                >{{ row.refund ? '重试退款' : '退款' }}</ElButton
               >
             </template>
           </ElTableColumn>
@@ -410,7 +460,7 @@ onMounted(() => {
             <div class="muted">营业日 {{ detail.businessDate }} · 佣金比例 {{ detail.commissionRate / 100 }}%</div>
           </div>
           <ElTag :type="nightOrderStatus(detail.status).tag">{{
-            detail.statusText || nightOrderStatus(detail.status).text
+            statusText(detail)
           }}</ElTag>
         </div>
         <div class="detail-grid">
@@ -446,24 +496,21 @@ onMounted(() => {
             <span class="detail-cell-label">取消原因</span>
             <span>{{ detail.cancelReason }}</span>
           </div>
-          <div v-if="detail.afterSaleStatus" class="detail-cell">
+          <div v-if="(detailRefund && !detailRefund.alert) || afterSaleText" class="detail-cell">
             <span class="detail-cell-label">售后</span>
-            <span>{{
-              detail.afterSaleStatus === "requested"
-                ? "用户已申请售后"
-                : detail.afterSaleStatus === 'refund-processing' ? '退款处理中' : detail.afterSaleStatus === 'resolved' ? '已处理' : detail.afterSaleStatus === 'rejected' ? '已驳回' : detail.afterSaleStatus === 'withdrawn' ? '用户已撤销' : detail.afterSaleStatus
-            }}</span>
+            <span v-if="detail.refund && detailRefund && !detailRefund.alert">{{ detailRefund.label }} · ¥{{ fenToYuan(detail.refund.amount) }}</span>
+            <span v-else>{{ afterSaleText }}</span>
           </div>
         </div>
 
-        <div v-if="detail.afterSaleStatus === 'requested'" style="display: flex; gap: 12px; margin-bottom: 16px">
-          <ElButton v-if="hasPerm('POST /admin/night/orders/:id/refund')" type="danger" @click="openRefund(detail)">核实后退款</ElButton>
-          <ElButton v-if="hasPerm('POST /admin/night/orders/:id/after-sale/reject')" :loading="rejecting" @click="rejectAfterSale">驳回并说明原因</ElButton>
+        <div v-if="detail.afterSaleStatus === 'requested' || detail.refund?.status === 'failed'" style="display: flex; gap: 12px; margin-bottom: 16px">
+          <ElButton v-if="canStartRefund(detail) && hasPerm('POST /admin/night/orders/:id/refund')" type="danger" @click="openRefund(detail)">{{ detail.refund ? '重试退款' : '核实后退款' }}</ElButton>
+          <ElButton v-if="detail.afterSaleStatus === 'requested' && hasPerm('POST /admin/night/orders/:id/after-sale/reject')" :loading="rejecting" @click="rejectAfterSale">驳回并说明原因</ElButton>
         </div>
 
-        <ElAlert v-if="detail.refund" :title="`${refundStateText(detail.refund.status)} · ¥${fenToYuan(detail.refund.amount)}`" :type="detail.refund.status === 'succeeded' ? 'success' : detail.refund.status === 'failed' ? 'error' : 'warning'" :closable="false" show-icon>
-          <p>{{ detail.refund.message || (detail.refund.status === 'succeeded' ? '退款已确认，相关库存、券和佣金已同步。' : '资金尚未确认到账，库存和佣金不会提前结算。') }}</p>
-          <ElButton v-if="!['succeeded', 'failed'].includes(detail.refund.status) && hasPerm('POST /admin/night/orders/:id/refund/sync')" :loading="syncing" @click="syncRefund">核对退款进度</ElButton>
+        <ElAlert v-if="detail.refund && detailRefund?.alert" :title="`${detailRefund.label} · ¥${fenToYuan(detail.refund.amount)}`" :type="detailRefund.alert" :closable="false" show-icon>
+          <p>{{ detailRefund.description }}</p>
+          <ElButton v-if="detailRefund.canSync && hasPerm('POST /admin/night/orders/:id/refund/sync')" :loading="syncing" @click="syncRefund">核对退款进度</ElButton>
         </ElAlert>
 
         <h4 class="detail-section">商品快照</h4>
@@ -610,7 +657,7 @@ onMounted(() => {
       <p v-else class="form-hint">订单详情加载中…</p>
       <template #footer>
         <ElButton @click="refundOpen = false">取消</ElButton>
-        <ElButton type="danger" :loading="refundSaving" @click="submitRefund"
+        <ElButton type="danger" :loading="refundSaving" :disabled="!detail || !canStartRefund(detail)" @click="submitRefund"
           >确认退款</ElButton
         >
       </template>

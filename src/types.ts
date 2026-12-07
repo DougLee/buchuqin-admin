@@ -29,6 +29,8 @@ export interface ListQuery extends PageQuery {
   deliveryMode?: string;
   /** 角色筛选（IKD6FG：履约人员列表）。 */
   role?: string;
+  duty?: ManagerDuty;
+  dutyReview?: "pending";
   /** 创建时间起止（IKJ9XQ 对账：订单列表，YYYY-MM-DD，北京时间日界）。 */
   start?: string;
   end?: string;
@@ -256,6 +258,7 @@ export interface Order {
   }>;
 }
 
+export type ManagerDuty = "day" | "night" | "both";
 export interface Staff {
   id: string;
   campusId: string;
@@ -265,6 +268,9 @@ export interface Staff {
   staffNo: string;
   buildingId: string | null;
   building: string | null;
+  dayDuty?: boolean;
+  dutyReviewPending?: boolean;
+  nightStores?: { id: string; buildingId: string; building: { name: string } }[];
   status: string;
   completedToday: number;
   onTimeRate: number;
@@ -285,6 +291,12 @@ export interface StaffWriteBody {
   status: string;
   phone?: string | null;
   buildingId?: string | null;
+  dayDuty?: boolean;
+  nightStoreId?: string | null;
+  expectedNightStoreId?: string | null;
+  expectedDayDuty?: boolean;
+  expectedDayBuildingId?: string | null;
+  confirmDuties?: boolean;
 }
 
 /** 首页 Banner（IK9RX2）：后台管理视图，color 为预置主题键或自定义 hex。 */
@@ -422,6 +434,7 @@ export interface Building {
   gender: string;
   roomsCount?: number;
   staffName?: string | null;
+  dayManager?: { id: string; name: string } | null;
   status?: string;
 }
 
@@ -1582,10 +1595,13 @@ export interface NightCatalogRow {
   purchaseLimitQty?: number;
   categoryId: string;
   categoryName: string;
+  categoryNeedsReview: boolean;
+  warehouseCategoryName: string | null;
   retailUnit: string;
   warehouseProductId: string | null;
   warehouseAvailable: number;
   warehouseReserved: number;
+  source: 'campus' | 'official' | 'manual';
   sourceProductId: string | null;
   id: string;
   name: string;
@@ -1603,7 +1619,7 @@ export interface NightCatalogRow {
   updatedAt: string;
 }
 
-export interface NightOfficialCandidate { id: string; name: string; image: string; barcode: string | null; price: number; originalPrice: number; retailUnit: string; unitsPerCase?: number; category?: { name: string }; procurementMode?: 'HQ' | 'LOCAL' | null; localPurchasePrice?: number | null; wholesalePrice?: number | null }
+export type NightCampusCandidate = ProductPickerItem & { alreadyAdded: boolean };
 export interface NightStockRequest {
   id: string; storeId: string; buildingName: string; managerName: string; status: string;
   totalValue: number; heldValue: number; reason: string; createdAt: string;
@@ -1750,6 +1766,6 @@ export interface NightLiquidation {
 }
 
 /** Fields consumed by shared product selectors; night catalog rows need no fabricated day fields. */
-export type ProductPickerItem = Pick<Product, 'id' | 'name' | 'image' | 'price'> & Partial<Pick<Product, 'categoryId' | 'barcode' | 'originalPrice' | 'procurementMode' | 'localPurchasePrice' | 'wholesalePrice' | 'unitsPerCase' | 'retailUnit' | 'wholesaleUnit' | 'availableStock' | 'stock'>>;
+export type ProductPickerItem = Pick<Product, 'id' | 'name' | 'image' | 'price'> & Partial<Pick<Product, 'categoryId' | 'barcode' | 'originalPrice' | 'procurementMode' | 'localPurchasePrice' | 'wholesalePrice' | 'unitsPerCase' | 'retailUnit' | 'wholesaleUnit' | 'availableStock' | 'stock'>> & { disabledReason?: string };
 
 export interface NightOpeningRequest { id: string; storeId: string; managerStaffId: string; buildingName: string; managerName: string; startAt: string; endAt: string; reason: string; status: 'pending' | 'approved' | 'rejected'; reviewReason: string; createdAt: string; }

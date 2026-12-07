@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { api } from "../../../../api";
+import { api, fetchAllPages } from "../../../../api";
 import {
   INVITE_STATUS_TABS,
   LEAVE_STATUS_TABS,
@@ -75,14 +75,14 @@ async function load() {
 }
 async function prepare() {
   try {
-    const [s, b] = await Promise.all([
-      api.staff({ page: 1, pageSize: 1000, campusId: effectiveCampusId.value }),
-      api.buildings({ page: 1, pageSize: 1000, campusId: effectiveCampusId.value }),
+    const campusId = effectiveCampusId.value;
+    const [candidates, availableBuildings] = await Promise.all([
+      fetchAllPages(q => api.staff({ ...q, campusId, role: "building-manager" })),
+      fetchAllPages(q => api.buildings({ ...q, campusId })),
     ]);
-    staff.value = s.items.filter((x) =>
-      ["building-manager", "intern-building-manager"].includes(x.role),
-    );
-    buildings.value = b.items;
+    if (campusId !== effectiveCampusId.value) return;
+    staff.value = candidates.filter(s => s.dayDuty !== false && s.role === "building-manager");
+    buildings.value = availableBuildings;
     Object.assign(form, {
       targetStaffId: "",
       buildingId: "",

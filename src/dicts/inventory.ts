@@ -11,6 +11,7 @@ export const TXN_TYPE_TEXT: Record<string, string> = {
   "purchase-bad": "采购坏品",
   "restock-out": "订货发货",
   "restock-in": "订货到货",
+  "night-stock-out": "夜宵备货出库",
 };
 
 /** 采购单阶段（PurchasePage，原 PHASE_TEXT 落地改名防碰撞） */
