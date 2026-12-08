@@ -78,6 +78,7 @@ export interface Platform {
   enabled: boolean;
   campusCouponBps?: number;
   platformCouponBps?: number;
+  defaultSplit?: Partial<Record<Party, Split>>;
   splits: SplitRules;
 }
 export interface Config {

@@ -8,8 +8,6 @@ import {
   modeName,
   modes,
   parcel,
-  parties,
-  partyName,
   sizeName,
   sizes,
 } from "./api";
@@ -23,13 +21,25 @@ import type {
   Size,
 } from "./api";
 
+const DEFAULT_PRICES: Record<Size, Record<Mode, number>> = {
+  small: { downstairs: 200, room: 300 },
+  medium: { downstairs: 300, room: 400 },
+  large: { downstairs: 500, room: 600 },
+};
+
 const props = defineProps<{ campus: string }>();
 const config = ref<Config>();
 const loading = ref(true);
 const saving = ref(false);
 const error = ref("");
-const stationId = ref("");
 const section = ref<"campus" | "platform">("campus");
+
+/** 三方统一分成比例（百分数，驿站固定 0%） */
+const splitPercent = ref({
+  runner: 70,
+  campus: 20,
+  platform: 10,
+});
 
 const settings = computed(() => config.value?.settings);
 const platform = computed(() => config.value?.platform);
@@ -37,6 +47,17 @@ const canEditCampus = computed(() => canParcel("PUT", "config"));
 const canEditPlatform = computed(
   () => !!config.value?.platformEditable && canParcel("PUT", "platform"),
 );
+
+const splitTotal = computed(() =>
+  Number(
+    (
+      (splitPercent.value.runner || 0) +
+      (splitPercent.value.campus || 0) +
+      (splitPercent.value.platform || 0)
+    ).toFixed(2),
+  ),
+);
+const splitValid = computed(() => Math.round(splitTotal.value * 100) === 10000);
 
 const campusCouponPercent = computed({
   get: () =>
@@ -77,6 +98,46 @@ function setPriceYuan(size: Size, mode: Mode, val: number | undefined) {
   row[mode] = val == null || Number.isNaN(val) ? undefined : yuanToFen(val);
 }
 
+function readInitialSplit(p: Platform, stations: Settings["stations"]) {
+  const source =
+    p.defaultSplit ||
+    stations
+      .map((st) => p.splits?.[st.id]?.small?.downstairs)
+      .find((row) => row && row.runner?.kind === "bps");
+  if (
+    source &&
+    source.runner?.kind === "bps" &&
+    source.campus?.kind === "bps" &&
+    source.platform?.kind === "bps"
+  ) {
+    const runner = Number(((source.runner.value ?? 7000) / 100).toFixed(2));
+    const campus = Number(((source.campus.value ?? 2000) / 100).toFixed(2));
+    const plat = Number(((source.platform.value ?? 1000) / 100).toFixed(2));
+    // 历史有驿站分成时归入代拿或保持原值展示，便于运营一眼看到合计差额
+    splitPercent.value = { runner, campus, platform: plat };
+    return;
+  }
+  splitPercent.value = { runner: 70, campus: 20, platform: 10 };
+}
+
+function buildUnifiedSplit(): Record<Party, Split> {
+  return {
+    runner: {
+      kind: "bps",
+      value: Math.round((splitPercent.value.runner || 0) * 100),
+    },
+    station: { kind: "bps", value: 0 },
+    campus: {
+      kind: "bps",
+      value: Math.round((splitPercent.value.campus || 0) * 100),
+    },
+    platform: {
+      kind: "bps",
+      value: Math.round((splitPercent.value.platform || 0) * 100),
+    },
+  };
+}
+
 async function load() {
   loading.value = true;
   error.value = "";
@@ -92,7 +153,12 @@ async function load() {
     s.open = s.open !== false;
     s.stations ||= [];
     s.prices ||= {};
-    for (const size of sizes) s.prices[size] ||= {};
+    for (const size of sizes) {
+      const row = (s.prices[size] ||= {});
+      for (const mode of modes) {
+        if (row[mode] == null) row[mode] = DEFAULT_PRICES[size][mode];
+      }
+    }
     const p: Platform = {
       enabled: false,
       campusCouponBps: 7000,
@@ -109,11 +175,8 @@ async function load() {
       data.platform.campusCouponBps = 7000;
       data.platform.platformCouponBps = 3000;
     }
+    readInitialSplit(data.platform, s.stations);
     config.value = data;
-    stationId.value =
-      s.stations.find((st) => st.id === stationId.value)?.id ||
-      s.stations[0]?.id ||
-      "";
   } catch (e) {
     error.value = messageOf(e);
   } finally {
@@ -122,84 +185,20 @@ async function load() {
 }
 
 function addStation() {
-  const id = crypto.randomUUID();
   settings.value?.stations.push({
-    id,
+    id: crypto.randomUUID(),
     name: "",
     enabled: true,
     needName: false,
     needPhone: false,
   });
-  if (!stationId.value) stationId.value = id;
 }
 
 function removeStation(index: number) {
-  if (!settings.value) return;
-  const [removed] = settings.value.stations.splice(index, 1);
-  if (removed && stationId.value === removed.id) {
-    stationId.value = settings.value.stations[0]?.id || "";
-  }
-}
-
-function ruleFor(size: Size, mode: Mode, party: Party): Split {
-  return (
-    platform.value?.splits[stationId.value]?.[size]?.[mode]?.[party] || {
-      kind: "bps",
-    }
-  );
-}
-
-function editRule(size: Size, mode: Mode, party: Party, patch: Partial<Split>) {
-  if (!platform.value || !stationId.value) return;
-  const station = (platform.value.splits[stationId.value] ||= {});
-  const bySize = (station[size] ||= {});
-  const line = (bySize[mode] ||= {});
-  line[party] = { ...ruleFor(size, mode, party), ...patch };
-}
-
-function ruleDisplayValue(size: Size, mode: Mode, party: Party): number | undefined {
-  const r = ruleFor(size, mode, party);
-  if (r.value == null) return undefined;
-  return Number((r.value / 100).toFixed(2));
-}
-
-function setRuleDisplayValue(
-  size: Size,
-  mode: Mode,
-  party: Party,
-  val: number | undefined,
-) {
-  editRule(size, mode, party, {
-    value:
-      val == null || Number.isNaN(val) ? undefined : Math.round(val * 100),
-  });
-}
-
-function changeRuleType(size: Size, mode: Mode, party: Party, kind: Split["kind"]) {
-  editRule(size, mode, party, { kind, value: undefined });
-}
-
-const copyable = computed(() =>
-  parties.every((p) => ruleFor("small", "downstairs", p).value != null),
-);
-
-function fillMissingRules() {
-  for (const size of sizes) {
-    for (const mode of modes) {
-      for (const party of parties) {
-        if (ruleFor(size, mode, party).value == null) {
-          editRule(size, mode, party, ruleFor("small", "downstairs", party));
-        }
-      }
-    }
-  }
+  settings.value?.stations.splice(index, 1);
 }
 
 const priceRows = sizes.map((size) => ({ size }));
-
-const splitRows = computed(() =>
-  sizes.flatMap((size) => modes.map((mode) => ({ size, mode }))),
-);
 
 async function save() {
   if (!config.value || saving.value) return;
@@ -209,6 +208,10 @@ async function save() {
     (section.value === "campus" && !canEditCampus.value) ||
     (section.value === "platform" && !canEditPlatform.value)
   ) {
+    return;
+  }
+  if (section.value === "platform" && !splitValid.value) {
+    ElMessage.error(`分成比例合计须为 100%，当前为 ${splitTotal.value}%`);
     return;
   }
   saving.value = true;
@@ -229,9 +232,25 @@ async function save() {
       };
       await parcel(props.campus, "config", {}, "PUT", { settings: payload });
     } else {
-      await parcel(props.campus, "platform", {}, "PUT", { platform: p });
+      const unified = buildUnifiedSplit();
+      const splits: Platform["splits"] = {};
+      for (const st of s.stations) {
+        splits[st.id] = {};
+        for (const size of sizes) {
+          splits[st.id][size] = {};
+          for (const mode of modes) {
+            splits[st.id][size]![mode] = { ...unified };
+          }
+        }
+      }
+      await parcel(props.campus, "platform", {}, "PUT", {
+        platform: {
+          ...p,
+          defaultSplit: unified,
+          splits,
+        },
+      });
     }
-    if (!stationId.value) stationId.value = s.stations[0]?.id || "";
     ElMessage.success("已保存");
   } catch (e) {
     ElMessage.error(messageOf(e));
@@ -325,10 +344,7 @@ onMounted(load);
             </ElTableColumn>
             <ElTableColumn label="操作" width="84" align="center">
               <template #default="{ $index }">
-                <ElButton
-                  link
-                  type="danger"
-                  @click="removeStation($index)"
+                <ElButton link type="danger" @click="removeStation($index)"
                   >删除</ElButton
                 >
               </template>
@@ -342,7 +358,7 @@ onMounted(load);
           <div class="ps-section__head">
             <h3>配送服务费（元）</h3>
             <span class="ps-hint"
-              >本校区「楼栋管理」中所有启用楼栋默认开放送楼下与送寝室，无需逐栋勾选。</span
+              >已预填参考价格（可随时调整）；本校区「楼栋管理」中所有启用楼栋默认开放送楼下与送寝室。</span
             >
           </div>
           <ElTable :data="priceRows" border>
@@ -365,7 +381,8 @@ onMounted(load);
                   :step="0.5"
                   placeholder="请输入金额"
                   @update:model-value="
-                    (v: number | undefined) => setPriceYuan(row.size as Size, mode, v)
+                    (v: number | undefined) =>
+                      setPriceYuan(row.size as Size, mode, v)
                   "
                 />
               </template>
@@ -437,99 +454,58 @@ onMounted(load);
 
         <div class="ps-section">
           <div class="ps-section__head">
-            <h3>站点分成</h3>
-            <ElButton
-              v-if="canEditPlatform && settings.stations.length"
-              size="small"
-              :disabled="!copyable || saving"
-              @click="fillMissingRules"
-              >用小件楼下规则填充本站空白项</ElButton
-            >
+            <h3>订单分成比例（%）</h3>
+            <span :class="['ps-total', { 'ps-total--err': !splitValid }]">
+              合计：{{ splitTotal }}%{{
+                splitValid ? "" : "（须等于 100%）"
+              }}
+            </span>
           </div>
-          <p v-if="!settings.stations.length" class="parcel-note">
-            请先在左侧「校区营业设置」中添加并保存取件站点。
+          <p class="ps-hint" style="margin: 0 0 14px">
+            全校区所有站点与规格统一按优惠前服务费比例分成（驿站不参与分成），后续新增站点自动沿用。
           </p>
-          <template v-else>
-            <ElRow :gutter="16">
-              <ElCol :xs="24" :sm="12" :lg="8">
-                <ElFormItem label="当前配置站点">
-                  <ElSelect v-model="stationId" placeholder="请选择站点">
-                    <ElOption
-                      v-for="st in settings.stations"
-                      :key="st.id"
-                      :label="st.name || '未命名站点'"
-                      :value="st.id"
-                    />
-                  </ElSelect>
-                </ElFormItem>
-              </ElCol>
-            </ElRow>
-            <p class="ps-hint" style="margin: 0 0 12px">
-              固定金额按元填写，比例按优惠前服务费计算；每行四方分成合计须等于该档服务费。
-            </p>
-            <ElTable :data="splitRows" border>
-              <ElTableColumn label="规格 / 报价" width="140">
-                <template #default="{ row }">
-                  <div class="ps-bname">
-                    {{ sizeName[row.size as Size] }} ·
-                    {{ modeName[row.mode as Mode] }}
-                  </div>
-                  <div class="ps-hint">
-                    ¥{{ fenToYuan(settings.prices[row.size as Size]?.[row.mode as Mode]) }}
-                  </div>
-                </template>
-              </ElTableColumn>
-              <ElTableColumn
-                v-for="p in parties"
-                :key="p"
-                :label="partyName[p]"
-                min-width="165"
-              >
-                <template #default="{ row }">
-                  <div class="ps-split-cell">
-                    <ElSelect
-                      size="small"
-                      :model-value="ruleFor(row.size, row.mode, p).kind"
-                      @update:model-value="
-                        (kind: Split['kind']) =>
-                          changeRuleType(row.size, row.mode, p, kind)
-                      "
-                    >
-                      <ElOption label="比例（%）" value="bps" />
-                      <ElOption label="固定（元）" value="fixed" />
-                    </ElSelect>
-                    <ElInputNumber
-                      size="small"
-                      :model-value="ruleDisplayValue(row.size, row.mode, p)"
-                      :min="0"
-                      :max="
-                        ruleFor(row.size, row.mode, p).kind === 'bps'
-                          ? 100
-                          : undefined
-                      "
-                      :precision="2"
-                      :controls="false"
-                      :placeholder="
-                        ruleFor(row.size, row.mode, p).kind === 'bps'
-                          ? '百分比'
-                          : '金额(元)'
-                      "
-                      @update:model-value="
-                        (v: number | undefined) =>
-                          setRuleDisplayValue(row.size, row.mode, p, v)
-                      "
-                    />
-                  </div>
-                </template>
-              </ElTableColumn>
-            </ElTable>
-          </template>
+          <ElRow :gutter="16">
+            <ElCol :xs="24" :sm="8">
+              <ElFormItem label="代拿人（%）">
+                <ElInputNumber
+                  v-model="splitPercent.runner"
+                  :min="0"
+                  :max="100"
+                  :precision="2"
+                  :step="5"
+                />
+              </ElFormItem>
+            </ElCol>
+            <ElCol :xs="24" :sm="8">
+              <ElFormItem label="校方运营（%）">
+                <ElInputNumber
+                  v-model="splitPercent.campus"
+                  :min="0"
+                  :max="100"
+                  :precision="2"
+                  :step="5"
+                />
+              </ElFormItem>
+            </ElCol>
+            <ElCol :xs="24" :sm="8">
+              <ElFormItem label="平台（%）">
+                <ElInputNumber
+                  v-model="splitPercent.platform"
+                  :min="0"
+                  :max="100"
+                  :precision="2"
+                  :step="5"
+                />
+              </ElFormItem>
+            </ElCol>
+          </ElRow>
         </div>
 
         <div class="ps-footer">
           <ElButton
             v-if="canEditPlatform"
             type="primary"
+            :disabled="!splitValid"
             :loading="saving"
             @click="save"
             >保存平台配置</ElButton
@@ -589,10 +565,13 @@ onMounted(load);
   font-weight: 600;
   color: var(--text, #1e293b);
 }
-.ps-split-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.ps-total {
+  font-size: 13px;
+  font-weight: 600;
+  color: #07883b;
+}
+.ps-total--err {
+  color: #dc2626;
 }
 .ps-footer {
   margin-top: 20px;
