@@ -35,10 +35,11 @@ watch(
         请先在顶部选择经营校区。
       </p>
       <template v-else>
-        <nav class="status-tabs parcel-tabs" aria-label="快递代拿管理">
+        <nav class="parcel-tabs" aria-label="快递代拿管理">
           <button
             v-for="item in visible"
             :key="item.key"
+            type="button"
             :class="{ active: tab === item.key }"
             :aria-pressed="tab === item.key"
             @click="tab = item.key"
@@ -74,14 +75,44 @@ watch(
   gap: 16px;
 }
 .parcel-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 10px;
   overflow-x: auto;
+  background: #fff;
+  border: 1px solid var(--line, #dce6df);
+  border-radius: 18px;
+  box-shadow: 0 8px 24px #163f2b08;
+}
+.parcel-tabs button {
+  flex: 0 0 auto;
+  border: 1px solid var(--line, #dce6df);
+  background: #fff;
+  color: var(--text, #1e293b);
+  border-radius: 10px;
+  min-height: 40px;
+  padding: 8px 16px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.15s ease;
+}
+.parcel-tabs button:hover {
+  border-color: #07883b;
+  color: #07883b;
+}
+.parcel-tabs button.active {
+  background: #07883b;
+  border-color: #07883b;
+  color: #fff;
 }
 .parcel-block {
   background: #fff;
   border: 1px solid var(--line, #dce6df);
-  border-radius: 12px;
-  padding: 18px;
-  margin-bottom: 12px;
+  border-radius: 18px;
+  padding: 22px;
+  margin-bottom: 16px;
+  box-shadow: 0 8px 24px #163f2b08;
 }
 .parcel-block h2,
 .parcel-block h3 {

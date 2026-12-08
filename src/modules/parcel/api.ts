@@ -34,7 +34,7 @@ export const statusName: Record<string, string> = {
 export interface Station {
   id: string;
   name: string;
-  payee: string;
+  payee?: string;
   enabled: boolean;
   openAt?: string;
   cutoffAt?: string;
@@ -46,9 +46,9 @@ export interface BuildingRule {
   id: string;
   downstairs: boolean;
   room: boolean;
-  point: string;
-  freeAccess: boolean;
-  requirement: string;
+  point?: string;
+  freeAccess?: boolean;
+  requirement?: string;
 }
 export interface Settings {
   open?: boolean;
@@ -56,12 +56,12 @@ export interface Settings {
   closeAt?: string;
   pickupMinutes?: number;
   limit?: number;
-  tips: number[];
+  tips?: number[];
   responseMinutes?: number;
   planMinutes?: number;
   handoffMinutes?: number;
-  primaryContact: string;
-  backupContact: string;
+  primaryContact?: string;
+  backupContact?: string;
   stations: Station[];
   buildings: BuildingRule[];
   prices: Partial<Record<Size, Partial<Record<Mode, number>>>>;
