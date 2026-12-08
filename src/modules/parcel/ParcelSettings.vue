@@ -37,9 +37,6 @@ const canEditCampus = computed(() => canParcel("PUT", "config"));
 const canEditPlatform = computed(
   () => !!config.value?.platformEditable && canParcel("PUT", "platform"),
 );
-const buildingNames = computed(
-  () => new Map(config.value?.buildings.map((b) => [b.id, b.name])),
-);
 
 const campusCouponPercent = computed({
   get: () =>
@@ -95,25 +92,7 @@ async function load() {
     s.open = s.open !== false;
     s.stations ||= [];
     s.prices ||= {};
-    data.buildings ||= [];
     for (const size of sizes) s.prices[size] ||= {};
-    const saved = new Map((s.buildings || []).map((b) => [b.id, b]));
-    s.buildings = data.buildings.map((b) => {
-      const existing = saved.get(b.id);
-      return existing
-        ? {
-            ...existing,
-            freeAccess: existing.freeAccess ?? false,
-            point: existing.point ?? "",
-          }
-        : {
-            id: b.id,
-            downstairs: false,
-            room: false,
-            point: "",
-            freeAccess: false,
-          };
-    });
     const p: Platform = {
       enabled: false,
       campusCouponBps: 7000,
@@ -247,11 +226,6 @@ async function save() {
             payee: (st.payee || "").trim() || st.name.trim(),
           }),
         ),
-        buildings: s.buildings.map((b) => ({
-          ...b,
-          freeAccess: b.freeAccess ?? false,
-          point: (b.point || "").trim() || (b.downstairs || b.room ? "楼下门口" : ""),
-        })),
       };
       await parcel(props.campus, "config", {}, "PUT", { settings: payload });
     } else {
@@ -366,56 +340,10 @@ onMounted(load);
 
         <div class="ps-section">
           <div class="ps-section__head">
-            <h3>楼栋配送</h3>
-            <span class="ps-hint">勾选开放配送的楼栋；交接点留空默认「楼下门口」。</span>
-          </div>
-          <ElTable
-            :data="settings.buildings"
-            border
-            empty-text="当前校区没有启用中的楼栋，请先在「楼栋管理」添加"
-          >
-            <ElTableColumn label="楼栋" min-width="140">
-              <template #default="{ row }">
-                <span class="ps-bname">{{
-                  buildingNames.get(row.id) || row.id
-                }}</span>
-              </template>
-            </ElTableColumn>
-            <ElTableColumn label="送楼下" width="90" align="center">
-              <template #default="{ row }">
-                <ElCheckbox v-model="row.downstairs" />
-              </template>
-            </ElTableColumn>
-            <ElTableColumn label="送寝室" width="90" align="center">
-              <template #default="{ row }">
-                <ElCheckbox v-model="row.room" />
-              </template>
-            </ElTableColumn>
-            <ElTableColumn label="自由出入" width="100" align="center">
-              <template #default="{ row }">
-                <ElCheckbox
-                  v-model="row.freeAccess"
-                  :disabled="!row.room"
-                />
-              </template>
-            </ElTableColumn>
-            <ElTableColumn label="楼下交接点（选填）" min-width="200">
-              <template #default="{ row }">
-                <ElInput
-                  v-model.trim="row.point"
-                  :disabled="!row.downstairs && !row.room"
-                  placeholder="留空默认：楼下门口"
-                />
-              </template>
-            </ElTableColumn>
-          </ElTable>
-        </div>
-
-        <ElDivider />
-
-        <div class="ps-section">
-          <div class="ps-section__head">
             <h3>配送服务费（元）</h3>
+            <span class="ps-hint"
+              >本校区「楼栋管理」中所有启用楼栋默认开放送楼下与送寝室，无需逐栋勾选。</span
+            >
           </div>
           <ElTable :data="priceRows" border>
             <ElTableColumn label="包裹规格" width="120">
@@ -475,7 +403,7 @@ onMounted(load);
                 inactive-text="已关闭"
               />
               <span class="ps-hint"
-                >关闭后停止新下单，已生效订单仍继续履约；首次开放前请先保存左侧「校区营业设置」。</span
+                >关闭后停止新下单，已生效订单仍继续履约；首次开放前请先保存左侧「校区营业设置」（取件站点与服务费）。</span
               >
             </div>
           </ElFormItem>
