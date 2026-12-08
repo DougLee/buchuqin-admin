@@ -288,7 +288,7 @@ onMounted(load);
           <div class="ps-section__head">
             <h3>营业状态</h3>
           </div>
-          <ElFormItem label="代拿业务营业状态">
+          <ElFormItem label="跑腿服务营业状态">
             <div class="ps-switch-row">
               <ElSwitch
                 v-model="settings.open"
@@ -412,7 +412,7 @@ onMounted(load);
           <div class="ps-section__head">
             <h3>校区业务开关</h3>
           </div>
-          <ElFormItem label="开放快递代拿">
+          <ElFormItem label="开放跑腿服务">
             <div class="ps-switch-row">
               <ElSwitch
                 v-model="platform.enabled"
@@ -466,7 +466,7 @@ onMounted(load);
           </p>
           <ElRow :gutter="16">
             <ElCol :xs="24" :sm="8">
-              <ElFormItem label="代拿人（%）">
+              <ElFormItem label="跑腿员（%）">
                 <ElInputNumber
                   v-model="splitPercent.runner"
                   :min="0"

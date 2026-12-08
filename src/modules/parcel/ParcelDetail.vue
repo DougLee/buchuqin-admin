@@ -190,7 +190,7 @@ const fields = computed(() => {
     ["服务费", "¥" + fenToYuan(o.fee)],
     ["优惠", "¥" + fenToYuan(o.discount)],
     ["有效加价", "¥" + fenToYuan(o.tip)],
-    ["代拿总报酬（含加价）", "¥" + fenToYuan(o.reward + o.tip)],
+    ["跑腿总报酬（含加价）", "¥" + fenToYuan(o.reward + o.tip)],
   ];
 });
 async function changed() {
@@ -232,7 +232,7 @@ onBeforeUnmount(() => {
 <template>
   <ElDialog
     :model-value="true"
-    title="代拿订单"
+    title="跑腿订单"
     width="min(850px, 96vw)"
     :close-on-click-modal="false"
     @close="emit('close')"

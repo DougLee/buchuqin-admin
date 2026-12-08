@@ -29,13 +29,13 @@ watch(
 );
 </script>
 <template>
-  <AdminPageShell title="快递代拿">
+  <AdminPageShell title="跑腿服务">
     <div class="parcel-console">
       <p v-if="!effectiveCampusId" class="data-panel parcel-empty">
         请先在顶部选择经营校区。
       </p>
       <template v-else>
-        <nav class="parcel-tabs" aria-label="快递代拿管理">
+        <nav class="parcel-tabs" aria-label="跑腿服务管理">
           <button
             v-for="item in visible"
             :key="item.key"
@@ -63,7 +63,7 @@ watch(
             :campus="effectiveCampusId"
             :tab="tab"
           />
-          <p v-else class="parcel-empty">当前账号没有可查看的代拿业务。</p>
+          <p v-else class="parcel-empty">当前账号没有可查看的跑腿服务。</p>
         </div>
       </template>
     </div>

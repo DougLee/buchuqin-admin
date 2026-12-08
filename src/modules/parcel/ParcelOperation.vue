@@ -364,10 +364,10 @@ async function submit() {
             </select></label
           >
           <label v-if="picked" class="parcel-field"
-            >核定代拿报酬（元）<ScaledInput
+            >核定跑腿报酬（元）<ScaledInput
               required
               v-model="form.runnerAmount"
-              label="核定代拿报酬"
+              label="核定跑腿报酬"
           /></label>
           <label class="parcel-field"
             >实物去向或丢损核实结果<input

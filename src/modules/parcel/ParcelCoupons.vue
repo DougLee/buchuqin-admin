@@ -191,12 +191,12 @@ onMounted(async () => {
         v-if="canParcel('POST', 'coupons')"
         type="primary"
         @click="create"
-        >创建代拿券</ElButton
+        >创建跑腿券</ElButton
       ><ElButton @click="load">刷新</ElButton>
     </div>
     <p v-if="error" class="parcel-error">{{ error }}</p>
     <p v-else-if="loading" class="parcel-empty">正在读取优惠券…</p>
-    <p v-else-if="!rows.length" class="parcel-empty">本校区暂无代拿券。</p>
+    <p v-else-if="!rows.length" class="parcel-empty">本校区暂无跑腿券。</p>
     <div v-else class="parcel-table-wrap">
       <table class="parcel-table">
         <thead>
@@ -271,7 +271,7 @@ onMounted(async () => {
     :title="
       target
         ? (increasingStock ? '增加总量 · ' : '定向发放 · ') + target.name
-        : '创建代拿券'
+        : '创建跑腿券'
     "
     width="min(590px, 96vw)"
     :close-on-click-modal="false"

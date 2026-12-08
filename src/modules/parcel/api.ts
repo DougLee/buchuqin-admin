@@ -17,7 +17,7 @@ export const modeName: Record<Mode, string> = {
   room: "送到寝室",
 };
 export const partyName: Record<Party, string> = {
-  runner: "代拿人",
+  runner: "跑腿员",
   station: "驿站",
   campus: "校方运营",
   platform: "平台",
