@@ -173,6 +173,7 @@ const fields = computed(() => {
     ["当前保管人", o.custodianName || o.custodianId],
     ["待接手人", o.handoffToName || o.handoffTo],
     ["站点取件码", o.pickupCode],
+    ...(o.receiptCode ? [["收货码（仅超管可见）", o.receiptCode]] : []),
     ["取件预留", [o.pickupName, o.pickupPhone].filter(Boolean).join(" · ")],
     ["收货联系人", [o.contactName, o.contactPhone].filter(Boolean).join(" · ")],
     ["提交时间", fmtDateTime(o.createdAt)],

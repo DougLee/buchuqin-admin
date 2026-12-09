@@ -129,6 +129,7 @@ export interface ParcelOrder {
   contactName?: string;
   contactPhone?: string;
   pickupCode?: string;
+  receiptCode?: string;
   pickupName?: string;
   pickupPhone?: string;
   mode: Mode;
