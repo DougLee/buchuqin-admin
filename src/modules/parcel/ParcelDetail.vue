@@ -22,6 +22,7 @@ interface Posting {
   id: string;
   role: Party;
   payee: string;
+  payeeName?: string;
   amount: number;
   reason: string;
   billId?: string;
@@ -51,14 +52,23 @@ let active = true;
 const eventName: Record<string, string> = {
   created: "提交订单",
   paid: "支付成功",
+  pay: "支付成功",
   effective: "订单生效",
   accept: "接单",
   accepted: "接单",
-  pickup: "取件",
+  pickup: "拍照取件",
   picked: "已取件",
+  deliver: "提交送达",
   delivery: "交付",
   delivered: "提交送达",
   confirm: "确认收货",
+  verify: "收货码核验",
+  correct: "补正取件资料",
+  cancel: "取消订单",
+  tip: "自愿加价",
+  "tip-reminder": "加价提醒",
+  "pickup-overdue": "取件超时提醒",
+  "receipt-reminder": "收货提醒",
   complete: "订单完成",
   issue: "报告异常",
   takeover: "实物接管",
@@ -82,7 +92,14 @@ const eventName: Record<string, string> = {
   closed: "关闭订单",
   tip_paid: "加价到账",
   late_payment: "关单后到账",
+  finance_adjustment: "财务调账",
 };
+function tradeSummary(tradeId: string) {
+  const t = detail.value?.trades?.find((item) => item.id === tradeId);
+  if (!t) return "关联支付交易";
+  const label = t.kind === "tip" ? "加价交易" : "服务费交易";
+  return `${label}（¥${fenToYuan(t.amount)}）`;
+}
 const transactionStatus: Record<string, string> = {
   pending: "待付款",
   paid: "已付款",
@@ -278,7 +295,12 @@ onBeforeUnmount(() => {
             {{ t.kind === "tip" ? "加价交易" : "服务费交易" }} · ¥{{
               fenToYuan(t.amount)
             }}
-            · {{ transactionStatus[t.status] || t.status }} · {{ t.id }}
+            · {{ transactionStatus[t.status] || t.status
+            }}<template v-if="t.createdAt">
+              · {{ fmtDateTime(t.createdAt) }}</template
+            ><template v-if="t.transactionId && !t.transactionId.startsWith('wx-test-')">
+              · 微信交易号 {{ t.transactionId }}</template
+            >
           </p>
           <div v-for="r in detail.refunds" :key="r.id">
             退款 ¥{{ fenToYuan(r.amount) }} ·
@@ -287,8 +309,7 @@ onBeforeUnmount(() => {
                 ? "微信已关闭退款"
                 : transactionStatus[r.status] || r.status
             }}
-            · 原交易
-            {{ r.tradeId }}
+            · 原交易：{{ tradeSummary(r.tradeId) }}
             <form
               v-if="
                 r.status === 'failed' &&
@@ -325,10 +346,9 @@ onBeforeUnmount(() => {
             此单另有履约异常，完成退款分配后仍需处理。
           </p>
           <p v-for="p in detail.postings" :key="p.id">
-            {{ partyName[p.role] || p.role }} · {{ p.payee }} · ¥{{
-              fenToYuan(p.amount)
-            }}
-            · {{ p.reason }} <span v-if="p.billId">· 账单 {{ p.billId }}</span>
+            {{ partyName[p.role] || p.role }} ·
+            {{ p.payeeName || p.payee }} · ¥{{ fenToYuan(p.amount) }} ·
+            {{ p.reason }} <span v-if="p.billId">· 已入账单</span>
           </p>
         </section>
         <section>
@@ -339,9 +359,9 @@ onBeforeUnmount(() => {
           <ol>
             <li v-for="(ev, i) in detail.events" :key="ev.id || i">
               <strong>{{ eventName[ev.kind] || ev.kind }}</strong> ·
-              {{ fmtDateTime(ev.createdAt) }} · {{ ev.actorId }}<br />{{
-                ev.note
-              }}
+              {{ fmtDateTime(ev.createdAt) }} ·
+              {{ ev.actorName || (ev.actorId === "system" ? "系统" : ev.actorId)
+              }}<br />{{ ev.note }}
             </li>
           </ol>
         </section>

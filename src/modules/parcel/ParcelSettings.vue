@@ -145,12 +145,14 @@ async function load() {
     const data = await parcel<Config>(props.campus, "config");
     const base: Settings = {
       open: true,
+      limit: 5,
       stations: [],
       buildings: [],
       prices: {},
     };
     const s = Object.assign(base, data.settings);
     s.open = s.open !== false;
+    s.limit = s.limit ?? 5;
     s.stations ||= [];
     s.prices ||= {};
     for (const size of sizes) {
@@ -220,6 +222,7 @@ async function save() {
       const payload: Settings = {
         ...s,
         open: s.open !== false,
+        limit: Math.max(1, Math.round(Number(s.limit ?? 5))),
         openAt: undefined,
         closeAt: undefined,
         stations: s.stations.map(
@@ -297,6 +300,20 @@ onMounted(load);
               />
               <span class="ps-hint"
                 >开启即可接单，关闭即打烊；无需设置营业时间。</span
+              >
+            </div>
+          </ElFormItem>
+          <ElFormItem label="单人同时配送上限（单）">
+            <div class="ps-switch-row">
+              <ElInputNumber
+                v-model="settings.limit"
+                :min="1"
+                :max="50"
+                :step="1"
+                :precision="0"
+              />
+              <span class="ps-hint"
+                >默认 5 单；跑腿员同时进行中的订单达到上限后不可继续抢单，完成一单后可继续接单。</span
               >
             </div>
           </ElFormItem>

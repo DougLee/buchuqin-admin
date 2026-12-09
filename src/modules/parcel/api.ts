@@ -97,6 +97,7 @@ export interface Event {
   kind: string;
   note?: string;
   actorId?: string;
+  actorName?: string;
   createdAt: string;
 }
 export interface ParcelOrder {
@@ -148,7 +149,14 @@ export interface ParcelOrder {
   pickupPhoto?: string;
   deliveryPhoto?: string;
   events?: Event[];
-  trades?: { id: string; kind: string; amount: number; status: string }[];
+  trades?: {
+    id: string;
+    kind: string;
+    amount: number;
+    status: string;
+    transactionId?: string | null;
+    createdAt?: string;
+  }[];
   finance?: {
     review?: string;
     pendingAllocation?: number | null;
