@@ -55,5 +55,5 @@ test("运营处理面板暴露核心 4 项操作并校验退款上限", async ()
   op.form.amount = 200;
   await op.submit();
   assert.equal(calls.length, 1);
-  assert.deepEqual({ ...calls[0].body }, { action: "refund", reason: "协商部分退款", amount: 200 });
+  assert.deepEqual({ ...calls[0].body }, { action: "refund", reason: "协商部分退款", amount: 200, voidUnbilled: true });
 });

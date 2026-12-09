@@ -27,6 +27,8 @@ const eventName: Record<string, string> = {
   verify: "收货码核验",
   correct: "补正取件资料",
   cancel: "取消订单",
+  release: "跑腿员退回大厅",
+  "pickup-timeout-release": "取件超时自动退回大厅",
   "pickup-overdue": "取件超时提醒",
   "auto-confirm": "满24小时自动确认收货",
   "admin-confirm": "运营核实收货",

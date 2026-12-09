@@ -28,7 +28,7 @@ const actions = computed(() => {
 const action = ref("");
 const saving = ref(false);
 const failed = ref("");
-const form = reactive({ reason: "", amount: undefined as number | undefined });
+const form = reactive({ reason: "", amount: undefined as number | undefined, voidUnbilled: true });
 
 const paidTotal = computed(() =>
   (props.order.trades || []).filter((t) => ["paid", "late"].includes(t.status)).reduce((s, t) => s + t.amount, 0),
@@ -52,12 +52,13 @@ async function submit() {
     await parcel(props.campus, `orders/${encodeURIComponent(props.order.id)}/action`, {}, "POST", {
       action: action.value,
       reason: form.reason.trim(),
-      ...(action.value === "refund" ? { amount: form.amount } : {}),
+      ...(action.value === "refund" ? { amount: form.amount, voidUnbilled: form.voidUnbilled } : {}),
     });
     ElMessage.success("操作已记录");
     action.value = "";
     form.reason = "";
     form.amount = undefined;
+    form.voidUnbilled = true;
     emit("changed");
   } catch (e) {
     failed.value = messageOf(e);
@@ -77,10 +78,16 @@ async function submit() {
       </select>
     </label>
     <template v-if="action">
-      <label v-if="action === 'refund'">
-        退款金额（元，最多可退 ¥{{ (refundable / 100).toFixed(2) }}）
-        <ScaledInput required label="退款金额（元）" v-model="form.amount" />
-      </label>
+      <template v-if="action === 'refund'">
+        <label>
+          退款金额（元，最多可退 ¥{{ (refundable / 100).toFixed(2) }}）
+          <ScaledInput required label="退款金额（元）" v-model="form.amount" />
+        </label>
+        <label class="parcel-op__check">
+          <input v-model="form.voidUnbilled" type="checkbox" />
+          同时作废本单未入周账的分成收益（全额退余额时系统也会自动作废）
+        </label>
+      </template>
       <label>
         核实依据 / 原因
         <textarea v-model.trim="form.reason" required maxlength="1000" placeholder="简述核实情况与处理依据" />
@@ -93,6 +100,7 @@ async function submit() {
 <style scoped>
 .parcel-op { display: grid; gap: 12px; margin-top: 18px; }
 .parcel-op label { display: grid; gap: 6px; font-size: 13px; color: var(--muted, #64748b); }
+.parcel-op label.parcel-op__check { display: flex; align-items: center; gap: 8px; color: var(--text, #1e293b); cursor: pointer; }
 .parcel-op select, .parcel-op textarea { padding: 8px 10px; border: 1px solid var(--line, #dce6df); border-radius: 8px; font-size: 14px; color: var(--text, #1e293b); }
 .parcel-op textarea { min-height: 76px; resize: vertical; }
 </style>
