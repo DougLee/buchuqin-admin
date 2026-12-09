@@ -110,7 +110,7 @@ watch([status, issue, search, page, pageSize], load, { immediate: true });
               >
             </td>
             <td>¥{{ fenToYuan(row.fee) }} / ¥{{ fenToYuan(row.tip) }}</td>
-            <td>{{ row.custodianId || "—" }}</td>
+            <td>{{ row.custodianName || row.custodianId || "—" }}</td>
             <td>
               <ElButton link type="primary" @click="selected = row.id"
                 >查看订单</ElButton

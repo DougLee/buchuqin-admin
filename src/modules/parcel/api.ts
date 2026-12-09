@@ -104,9 +104,13 @@ export interface ParcelOrder {
   orderNo?: string;
   status: string;
   buyerId: string;
+  buyerName?: string | null;
   runnerId?: string;
+  runnerName?: string | null;
   custodianId?: string;
+  custodianName?: string | null;
   handoffTo?: string;
+  handoffToName?: string | null;
   issueStatus?: string;
   pendingAction?: string;
   issueReason?: string;
