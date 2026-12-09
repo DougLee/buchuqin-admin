@@ -125,32 +125,33 @@ async function save() {
 onMounted(load);
 </script>
 <template>
-  <section class="cc-panel parcel-settings">
-    <p v-if="loading" class="parcel-empty">正在读取营业配置…</p>
-    <div v-else-if="error" class="parcel-error-box"><p class="parcel-error">{{ error }}</p><ElButton @click="load">重试</ElButton></div>
-    <template v-else-if="config && settings && platform">
-      <div class="ps-subtabs">
-        <ElRadioGroup v-model="section">
-          <ElRadioButton value="campus">校区营业设置</ElRadioButton>
-          <ElRadioButton value="platform">平台开关与分成</ElRadioButton>
-        </ElRadioGroup>
-      </div>
+  <nav class="parcel-cc-tabs single-line-tabs" aria-label="跑腿配置分区">
+    <ElButton text :class="{ active: section === 'campus' }" @click="section = 'campus'">校区营业设置</ElButton>
+    <ElButton text :class="{ active: section === 'platform' }" @click="section = 'platform'">平台开关与分成</ElButton>
+  </nav>
 
+  <section v-loading="loading" class="cc-panel">
+    <ElAlert v-if="error" :title="error" type="error" show-icon :closable="false">
+      <template #default><ElButton size="small" style="margin-top: 8px" @click="load">重试</ElButton></template>
+    </ElAlert>
+    <template v-else-if="config && settings && platform">
       <ElForm v-if="section === 'campus'" label-position="top" :disabled="!canEditCampus || saving" @submit.prevent="save">
         <div class="ps-section">
-          <div class="ps-section__head"><h3>营业状态</h3></div>
-          <ElFormItem label="跑腿服务营业状态">
-            <div class="ps-switch-row">
-              <ElSwitch v-model="settings.open" active-text="营业中" inactive-text="已打烊" />
-              <span class="ps-hint">开启即可接单，关闭即打烊。</span>
-            </div>
-          </ElFormItem>
-          <ElFormItem label="单人同时配送上限（单）">
-            <div class="ps-switch-row">
-              <ElInputNumber v-model="settings.limit" :min="1" :max="50" :step="1" :precision="0" />
-              <span class="ps-hint">默认 5 单；跑腿员进行中订单达上限后不可继续抢单。</span>
-            </div>
-          </ElFormItem>
+          <div class="ps-section__head"><h3>基础营业</h3></div>
+          <ElRow :gutter="20">
+            <ElCol :xs="24" :sm="12" :lg="8">
+              <ElFormItem label="跑腿服务营业状态">
+                <ElSwitch v-model="settings.open" active-text="营业中" inactive-text="已打烊" />
+                <div class="ps-hint">开启即可接单，关闭即打烊。</div>
+              </ElFormItem>
+            </ElCol>
+            <ElCol :xs="24" :sm="12" :lg="8">
+              <ElFormItem label="单人同时配送上限（单）">
+                <ElInputNumber v-model="settings.limit" :min="1" :max="50" :step="1" :precision="0" style="width: 180px" />
+                <div class="ps-hint">默认 5 单；进行中订单达上限后不可继续抢单。</div>
+              </ElFormItem>
+            </ElCol>
+          </ElRow>
         </div>
 
         <ElDivider />
@@ -185,9 +186,16 @@ onMounted(load);
           </div>
           <ElTable :data="priceRows" border>
             <ElTableColumn label="包裹规格" width="120"><template #default="{ row }"><strong>{{ sizeName[row.size as Size] }}</strong></template></ElTableColumn>
-            <ElTableColumn v-for="mode in modes" :key="mode" :label="modeName[mode] + '（元）'" min-width="160">
+            <ElTableColumn v-for="mode in modes" :key="mode" :label="modeName[mode] + '（元）'" min-width="180">
               <template #default="{ row }">
-                <ElInputNumber :model-value="priceYuan(row.size as Size, mode)" :min="0" :precision="2" :step="0.5" @update:model-value="(v: number | undefined) => setPriceYuan(row.size as Size, mode, v)" />
+                <ElInputNumber
+                  :model-value="priceYuan(row.size as Size, mode)"
+                  :min="0"
+                  :precision="2"
+                  :step="0.5"
+                  style="width: 160px"
+                  @update:model-value="(v: number | undefined) => setPriceYuan(row.size as Size, mode, v)"
+                />
               </template>
             </ElTableColumn>
           </ElTable>
@@ -197,16 +205,24 @@ onMounted(load);
 
       <ElForm v-else label-position="top" :disabled="!canEditPlatform || saving" @submit.prevent="save">
         <div class="ps-section">
-          <div class="ps-section__head"><h3>校区业务开关</h3></div>
-          <ElFormItem label="开放跑腿服务">
-            <div class="ps-switch-row">
-              <ElSwitch v-model="platform.enabled" active-text="已开放" inactive-text="已关闭" />
-              <span class="ps-hint">关闭后停止新下单，已生效订单继续履约。</span>
-            </div>
-          </ElFormItem>
-          <ElRow :gutter="16">
-            <ElCol :xs="24" :sm="12" :lg="8"><ElFormItem label="校方承担优惠（%）"><ElInputNumber v-model="campusCouponPercent" :min="0" :max="100" :precision="2" :step="5" /></ElFormItem></ElCol>
-            <ElCol :xs="24" :sm="12" :lg="8"><ElFormItem label="平台承担优惠（%）"><ElInputNumber v-model="platformCouponPercent" :min="0" :max="100" :precision="2" :step="5" /></ElFormItem></ElCol>
+          <div class="ps-section__head"><h3>校区业务开关与优惠补贴</h3></div>
+          <ElRow :gutter="20">
+            <ElCol :xs="24" :sm="8">
+              <ElFormItem label="开放跑腿服务">
+                <ElSwitch v-model="platform.enabled" active-text="已开放" inactive-text="已关闭" />
+                <div class="ps-hint">关闭后停止新下单，已生效订单继续履约。</div>
+              </ElFormItem>
+            </ElCol>
+            <ElCol :xs="24" :sm="8">
+              <ElFormItem label="校方承担优惠（%）">
+                <ElInputNumber v-model="campusCouponPercent" :min="0" :max="100" :precision="2" :step="5" style="width: 180px" />
+              </ElFormItem>
+            </ElCol>
+            <ElCol :xs="24" :sm="8">
+              <ElFormItem label="平台承担优惠（%）">
+                <ElInputNumber v-model="platformCouponPercent" :min="0" :max="100" :precision="2" :step="5" style="width: 180px" />
+              </ElFormItem>
+            </ElCol>
           </ElRow>
         </div>
 
@@ -214,13 +230,13 @@ onMounted(load);
         <div class="ps-section">
           <div class="ps-section__head">
             <h3>订单分成比例（%）</h3>
-            <span :class="['ps-total', { 'ps-total--err': !splitValid }]">合计：{{ splitTotal }}%{{ splitValid ? "" : "（须等于 100%）" }}</span>
+            <ElTag :type="splitValid ? 'success' : 'danger'" effect="light">合计 {{ splitTotal }}%{{ splitValid ? "" : "（须等于 100%）" }}</ElTag>
           </div>
           <p class="ps-hint" style="margin: 0 0 14px">全校区所有站点与规格统一按优惠前服务费比例分成（驿站不参与分成）。</p>
-          <ElRow :gutter="16">
-            <ElCol :xs="24" :sm="8"><ElFormItem label="跑腿员（%）"><ElInputNumber v-model="splitPercent.runner" :min="0" :max="100" :precision="2" :step="5" /></ElFormItem></ElCol>
-            <ElCol :xs="24" :sm="8"><ElFormItem label="校方运营（%）"><ElInputNumber v-model="splitPercent.campus" :min="0" :max="100" :precision="2" :step="5" /></ElFormItem></ElCol>
-            <ElCol :xs="24" :sm="8"><ElFormItem label="平台（%）"><ElInputNumber v-model="splitPercent.platform" :min="0" :max="100" :precision="2" :step="5" /></ElFormItem></ElCol>
+          <ElRow :gutter="20">
+            <ElCol :xs="24" :sm="8"><ElFormItem label="跑腿员（%）"><ElInputNumber v-model="splitPercent.runner" :min="0" :max="100" :precision="2" :step="5" style="width: 180px" /></ElFormItem></ElCol>
+            <ElCol :xs="24" :sm="8"><ElFormItem label="校方运营（%）"><ElInputNumber v-model="splitPercent.campus" :min="0" :max="100" :precision="2" :step="5" style="width: 180px" /></ElFormItem></ElCol>
+            <ElCol :xs="24" :sm="8"><ElFormItem label="平台（%）"><ElInputNumber v-model="splitPercent.platform" :min="0" :max="100" :precision="2" :step="5" style="width: 180px" /></ElFormItem></ElCol>
           </ElRow>
         </div>
         <div class="ps-footer"><ElButton v-if="canEditPlatform" type="primary" :disabled="!splitValid" :loading="saving" @click="save">保存平台配置</ElButton></div>
@@ -229,14 +245,40 @@ onMounted(load);
   </section>
 </template>
 <style scoped>
-.cc-panel { background: #fff; border: 1px solid var(--line, #dce6df); border-radius: 18px; padding: 22px; box-shadow: 0 8px 24px #163f2b08; overflow: hidden; }
-.cc-panel :deep(.el-select), .cc-panel :deep(.el-input-number) { width: 100%; }
-.ps-subtabs { margin-bottom: 18px; }
-.ps-section__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-.ps-section__head h3 { margin: 0; font-size: 16px; font-weight: 600; color: var(--text, #1e293b); }
-.ps-switch-row, .ps-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.ps-hint { font-size: 12px; color: var(--muted, #64748b); line-height: 1.5; }
-.ps-total { font-size: 13px; font-weight: 600; color: #07883b; }
-.ps-total--err { color: #dc2626; }
-.ps-footer { margin-top: 20px; }
+.cc-panel {
+  background: #fff;
+  border: 1px solid var(--line, #dce6df);
+  border-radius: 18px;
+  padding: 22px;
+  box-shadow: 0 8px 24px #163f2b08;
+  overflow: hidden;
+}
+.ps-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.ps-section__head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text, #1e293b);
+}
+.ps-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.ps-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted, #64748b);
+  line-height: 1.5;
+}
+.ps-footer {
+  margin-top: 20px;
+}
 </style>

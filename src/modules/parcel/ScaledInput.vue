@@ -8,35 +8,31 @@ const props = defineProps<{
   percent?: boolean;
   required?: boolean;
 }>();
-const emit = defineEmits<{
-  (e: "update:modelValue", value: number | undefined): void;
-}>();
+const emit = defineEmits<{ (e: "update:modelValue", value: number | undefined): void }>();
 const text = ref("");
-const asUnits = (value: string) =>
-  value.trim() ? yuanToFen(value) : undefined;
+const asUnits = (value: string) => (value.trim() ? yuanToFen(value) : undefined);
 watch(
   () => props.modelValue,
   (next) => {
     if (next == null) text.value = "";
-    else if (!text.value || asUnits(text.value) !== next)
-      text.value = fenToYuan(next);
+    else if (!text.value || asUnits(text.value) !== next) text.value = fenToYuan(next);
   },
   { immediate: true },
 );
-function input(event: Event) {
-  text.value = (event.target as HTMLInputElement).value;
-  emit("update:modelValue", asUnits(text.value));
+function onInput(value: string) {
+  text.value = value;
+  emit("update:modelValue", asUnits(value));
 }
 </script>
 <template>
-  <input
+  <ElInput
+    :model-value="text"
     type="number"
     min="0"
     :max="percent ? 100 : undefined"
     step="0.01"
-    :aria-label="label"
-    :required="required"
-    :value="text"
-    @input="input"
+    :placeholder="label"
+    style="width: 220px"
+    @update:model-value="onInput"
   />
 </template>

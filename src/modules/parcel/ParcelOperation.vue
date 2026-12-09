@@ -68,39 +68,43 @@ async function submit() {
 }
 </script>
 <template>
-  <form v-if="actions.length" class="parcel-block parcel-op" @submit.prevent="submit">
-    <h3>运营处理</h3>
-    <label>
-      选择操作
-      <select v-model="action">
-        <option value="">请选择</option>
-        <option v-for="a in actions" :key="a" :value="a">{{ labels[a] }}</option>
-      </select>
-    </label>
-    <template v-if="action">
-      <template v-if="action === 'refund'">
-        <label>
-          退款金额（元，最多可退 ¥{{ (refundable / 100).toFixed(2) }}）
-          <ScaledInput required label="退款金额（元）" v-model="form.amount" />
-        </label>
-        <label class="parcel-op__check">
-          <input v-model="form.voidUnbilled" type="checkbox" />
-          同时作废本单未入周账的分成收益（全额退余额时系统也会自动作废）
-        </label>
+  <section v-if="actions.length" class="parcel-op">
+    <h3 class="parcel-op__title">运营处理</h3>
+    <ElForm label-position="top" :disabled="saving" @submit.prevent="submit">
+      <ElFormItem label="选择操作">
+        <ElSelect v-model="action" clearable placeholder="请选择运营操作" style="width: 260px">
+          <ElOption v-for="a in actions" :key="a" :label="labels[a]" :value="a" />
+        </ElSelect>
+      </ElFormItem>
+      <template v-if="action">
+        <template v-if="action === 'refund'">
+          <ElFormItem :label="`退款金额（元，最多可退 ¥${(refundable / 100).toFixed(2)}）`">
+            <ScaledInput required label="退款金额（元）" v-model="form.amount" />
+          </ElFormItem>
+          <ElFormItem>
+            <ElCheckbox v-model="form.voidUnbilled">同时作废本单未入周账的分成收益（全额退余额时自动作废）</ElCheckbox>
+          </ElFormItem>
+        </template>
+        <ElFormItem label="核实依据 / 原因">
+          <ElInput v-model.trim="form.reason" type="textarea" :rows="3" maxlength="1000" placeholder="简述核实情况与处理依据" />
+        </ElFormItem>
+        <ElAlert v-if="failed" :title="failed" type="error" show-icon :closable="false" style="margin-bottom: 12px" />
+        <ElButton type="primary" :loading="saving" @click="submit">确认提交</ElButton>
       </template>
-      <label>
-        核实依据 / 原因
-        <textarea v-model.trim="form.reason" required maxlength="1000" placeholder="简述核实情况与处理依据" />
-      </label>
-      <p v-if="failed" role="alert" class="parcel-error">{{ failed }}</p>
-      <ElButton type="primary" native-type="submit" :loading="saving">确认提交</ElButton>
-    </template>
-  </form>
+    </ElForm>
+  </section>
 </template>
 <style scoped>
-.parcel-op { display: grid; gap: 12px; margin-top: 18px; }
-.parcel-op label { display: grid; gap: 6px; font-size: 13px; color: var(--muted, #64748b); }
-.parcel-op label.parcel-op__check { display: flex; align-items: center; gap: 8px; color: var(--text, #1e293b); cursor: pointer; }
-.parcel-op select, .parcel-op textarea { padding: 8px 10px; border: 1px solid var(--line, #dce6df); border-radius: 8px; font-size: 14px; color: var(--text, #1e293b); }
-.parcel-op textarea { min-height: 76px; resize: vertical; }
+.parcel-op {
+  margin-top: 20px;
+  padding: 18px 20px;
+  background: #f8faf9;
+  border: 1px solid var(--line, #dce6df);
+  border-radius: 14px;
+}
+.parcel-op__title {
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
 </style>

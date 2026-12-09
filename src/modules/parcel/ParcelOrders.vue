@@ -8,18 +8,44 @@ import type { ParcelOrder, Page } from "./api";
 import ParcelDetail from "./ParcelDetail.vue";
 
 const props = defineProps<{ campus: string }>();
-const keyword = ref(""),
-  search = ref("");
-const status = ref(""),
-  issue = ref(""),
-  page = ref(1),
-  pageSize = ref(20);
-const rows = ref<ParcelOrder[]>([]),
-  total = ref(0),
-  loading = ref(true),
-  error = ref("");
+
+const STATUS_TABS = [
+  { label: "全部", value: "" },
+  { label: "待支付", value: "pending_payment" },
+  { label: "待接单", value: "waiting" },
+  { label: "待取件", value: "accepted" },
+  { label: "配送中", value: "delivering" },
+  { label: "待确认收货", value: "delivered" },
+  { label: "已完成", value: "completed" },
+  { label: "已关闭", value: "closed" },
+];
+
+type TagType = "primary" | "success" | "warning" | "info" | "danger";
+const statusTag: Record<string, TagType> = {
+  pending_payment: "info",
+  waiting: "warning",
+  accepted: "primary",
+  delivering: "primary",
+  delivered: "warning",
+  completed: "success",
+  closed: "info",
+};
+
+const keyword = ref("");
+const search = ref("");
+const status = ref("");
+const issue = ref("");
+const page = ref(1);
+const pageSize = ref(20);
+const rows = ref<ParcelOrder[]>([]);
+const total = ref(0);
+const loading = ref(true);
+const error = ref("");
 const selected = ref("");
+
+const asOrder = (row: unknown) => row as ParcelOrder;
 let sequence = 0;
+
 async function load() {
   const seq = ++sequence;
   loading.value = true;
@@ -42,84 +68,87 @@ async function load() {
     if (seq === sequence) loading.value = false;
   }
 }
+
+function runSearch() {
+  search.value = keyword.value.trim();
+  page.value = 1;
+}
+
 watch([status, issue, search, pageSize], () => {
   page.value = 1;
 });
 watch([status, issue, search, page, pageSize], load, { immediate: true });
 </script>
 <template>
-  <section class="parcel-block">
-    <div class="parcel-actions">
-      <label class="parcel-field"
-        >订单编号<input
-          type="search"
-          v-model.trim="keyword"
-          @keydown.enter="search = keyword"
-      /></label>
-      <ElButton @click="search = keyword">搜索</ElButton>
-      <label class="parcel-field"
-        >履约状态<select v-model="status">
-          <option value="">全部状态</option>
-          <option v-for="(name, key) in statusName" :key="key" :value="key">
-            {{ name }}
-          </option>
-        </select></label
-      >
-      <label class="parcel-field"
-        >异常处理<select v-model="issue">
-          <option value="">全部订单</option>
-          <option value="open">待核实 / 待处理</option>
-        </select></label
-      >
-      <ElButton @click="load">刷新</ElButton>
+  <section class="admin-filter-panel" aria-label="跑腿订单筛选">
+    <ElSegmented v-model="status" :options="STATUS_TABS" class="po-tabs" />
+    <div class="po-filters">
+      <ElInput
+        v-model="keyword"
+        clearable
+        placeholder="搜索订单编号 / 站点 / 楼栋"
+        style="max-width: 280px"
+        @keyup.enter="runSearch"
+        @clear="runSearch"
+      />
+      <ElButton type="primary" @click="runSearch">搜索</ElButton>
+      <ElSelect v-model="issue" clearable placeholder="全部订单" style="width: 170px">
+        <ElOption label="异常待核实 / 待处理" value="open" />
+      </ElSelect>
+      <ElButton :loading="loading" @click="load">刷新</ElButton>
     </div>
-    <p v-if="error" role="alert" class="parcel-error">{{ error }}</p>
-    <p v-else-if="loading" class="parcel-empty">加载订单中…</p>
-    <p v-else-if="!rows.length" class="parcel-empty">
-      当前筛选条件下没有订单。
-    </p>
-    <div v-else class="parcel-table-wrap">
-      <table class="parcel-table">
-        <thead>
-          <tr>
-            <th>订单 / 提交时间</th>
-            <th>取件与配送</th>
-            <th>状态</th>
-            <th>服务费 / 加价</th>
-            <th>保管人</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in rows" :key="row.id">
-            <td>
-              {{ row.orderNo || row.id
-              }}<small>{{ fmtDateTime(row.createdAt) }}</small>
-            </td>
-            <td>
-              {{ row.stationName || row.stationId }} →
-              {{ row.buildingName || row.buildingId
-              }}<small
-                >{{ sizeName[row.size] }} · {{ modeName[row.mode] }}</small
-              >
-            </td>
-            <td>
-              {{ statusName[row.status] || row.status
-              }}<small v-if="row.issueStatus === 'open'" class="parcel-error"
-                >异常待处理</small
-              >
-            </td>
-            <td>¥{{ fenToYuan(row.fee) }} / ¥{{ fenToYuan(row.tip) }}</td>
-            <td>{{ row.custodianName || row.custodianId || "—" }}</td>
-            <td>
-              <ElButton link type="primary" @click="selected = row.id"
-                >查看订单</ElButton
-              >
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+  </section>
+
+  <section class="admin-table-panel" aria-label="跑腿订单列表">
+    <ElAlert v-if="error" :title="error" type="error" show-icon :closable="false" style="margin: 16px" />
+    <ElTable
+      v-loading="loading"
+      :data="rows"
+      row-key="id"
+      empty-text="当前筛选条件下没有跑腿订单"
+      @row-click="(row: unknown) => (selected = asOrder(row).id)"
+    >
+      <ElTableColumn label="订单 / 提交时间" min-width="190">
+        <template #default="{ row }">
+          <div class="po-mono">{{ row.orderNo || row.id }}</div>
+          <div class="po-sub">{{ fmtDateTime(row.createdAt) }}</div>
+        </template>
+      </ElTableColumn>
+      <ElTableColumn label="取件与配送" min-width="210">
+        <template #default="{ row }">
+          <div class="po-route">{{ row.stationName || row.stationId }} → {{ row.buildingName || row.buildingId }}</div>
+          <div class="po-tags">
+            <ElTag size="small" effect="plain">{{ sizeName[asOrder(row).size] }}</ElTag>
+            <ElTag size="small" :type="asOrder(row).mode === 'room' ? 'warning' : 'info'" effect="plain">{{ modeName[asOrder(row).mode] }}</ElTag>
+          </div>
+        </template>
+      </ElTableColumn>
+      <ElTableColumn label="状态" width="130">
+        <template #default="{ row }">
+          <div class="po-status">
+            <ElTag :type="statusTag[row.status] || 'info'">{{ statusName[row.status] || row.status }}</ElTag>
+            <ElTag v-if="row.issueStatus === 'open'" size="small" type="danger">异常待处理</ElTag>
+          </div>
+        </template>
+      </ElTableColumn>
+      <ElTableColumn label="服务费" width="120">
+        <template #default="{ row }">
+          <div class="po-money">¥{{ fenToYuan(row.fee) }}</div>
+          <div v-if="row.discount > 0" class="po-sub">券减 ¥{{ fenToYuan(row.discount) }}</div>
+        </template>
+      </ElTableColumn>
+      <ElTableColumn label="下单人 / 接单人" min-width="170">
+        <template #default="{ row }">
+          <div>{{ row.buyerName || row.buyerId || "—" }}</div>
+          <div class="po-sub">接单：{{ row.runnerName || row.custodianName || "待接单" }}</div>
+        </template>
+      </ElTableColumn>
+      <ElTableColumn label="操作" width="100" fixed="right">
+        <template #default="{ row }">
+          <ElButton link type="primary" @click.stop="selected = row.id">查看详情</ElButton>
+        </template>
+      </ElTableColumn>
+    </ElTable>
     <AdminPagination
       v-if="!loading && !error && total"
       v-model:page="page"
@@ -127,6 +156,7 @@ watch([status, issue, search, page, pageSize], load, { immediate: true });
       :total="total"
     />
   </section>
+
   <ParcelDetail
     v-if="selected"
     :key="selected"
@@ -137,9 +167,42 @@ watch([status, issue, search, page, pageSize], load, { immediate: true });
   />
 </template>
 <style scoped>
-td small {
-  display: block;
+.po-tabs {
+  margin-bottom: 14px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.po-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.po-mono {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.po-route {
+  font-weight: 500;
+}
+.po-tags {
+  display: flex;
+  gap: 6px;
   margin-top: 4px;
-  color: var(--muted);
+}
+.po-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.po-money {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.po-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted, #64748b);
 }
 </style>
