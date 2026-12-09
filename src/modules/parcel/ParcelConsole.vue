@@ -8,17 +8,31 @@ import ParcelSettings from "./ParcelSettings.vue";
 import ParcelCoupons from "./ParcelCoupons.vue";
 import ParcelFinance from "./ParcelFinance.vue";
 
-const sections = [
+const props = defineProps<{ section?: "orders" | "config" | "coupons" | "finance" }>();
+
+const allSections = [
   { key: "orders", title: "订单处理" },
   { key: "config", title: "营业配置" },
   { key: "coupons", title: "优惠券" },
   { key: "bills", title: "周账付款" },
-  { key: "stats", title: "试点统计" },
+  { key: "stats", title: "运营统计" },
 ];
+const pageTitles: Record<string, string> = {
+  orders: "跑腿订单",
+  config: "跑腿配置",
+  coupons: "跑腿优惠券",
+  finance: "跑腿结算",
+};
+const pageTitle = computed(() => (props.section ? pageTitles[props.section] || "跑腿服务" : "跑腿服务"));
+const sections = computed(() => {
+  if (!props.section) return allSections;
+  if (props.section === "finance") return allSections.filter((s) => s.key === "bills" || s.key === "stats");
+  return allSections.filter((s) => s.key === props.section);
+});
 const visible = computed(() =>
-  sections.filter((section) => canParcel("GET", section.key)),
+  sections.value.filter((section) => canParcel("GET", section.key)),
 );
-const tab = ref("orders");
+const tab = ref(props.section === "finance" ? "bills" : props.section || "orders");
 watch(
   visible,
   (items) => {
@@ -29,13 +43,13 @@ watch(
 );
 </script>
 <template>
-  <AdminPageShell title="跑腿服务">
+  <AdminPageShell :title="pageTitle">
     <div class="parcel-console">
       <p v-if="!effectiveCampusId" class="data-panel parcel-empty">
         请先在顶部选择经营校区。
       </p>
       <template v-else>
-        <nav class="parcel-tabs" aria-label="跑腿服务管理">
+        <nav v-if="visible.length > 1" class="parcel-tabs" :aria-label="pageTitle">
           <button
             v-for="item in visible"
             :key="item.key"
