@@ -2182,6 +2182,14 @@ td.row-actions {
   font-size: 14px;
   color: #07883b;
 }
+.new-order-toast--refund {
+  background: #fffafa;
+  border-color: #f3b5b5;
+  border-left-color: #dc2626;
+}
+.new-order-toast--refund b {
+  color: #b91c1c;
+}
 .new-order-toast span {
   font-size: 15px;
   font-weight: 700;

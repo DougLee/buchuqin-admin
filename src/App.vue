@@ -281,10 +281,10 @@ async function switchCampus(campusId: string) {
     ElMessage.error(error instanceof Error ? error.message : "校区切换失败");
   }
 }
-/* ---------- IKHFWV 新订单提醒：30s 轮询水位线（今日已支付累计）----------
-   受众=canSee('orders')（订单配送菜单可见者全收，道哥定版）；顶栏铃铛可关
-   （localStorage）；形态=右下浮窗+叮两声（WebAudio 合成免音频资产）+
-   页面后台时系统通知（已授权才发）。首次取基线，仅增量弹（累计口径防漏报）。 */
+/* ---------- IKHFWV 新订单与退款提醒：30s 轮询水位线----------
+   受众=canSee('orders')（顶栏铃铛可关，偏好记 localStorage）；
+   形态=右下浮窗（新订单绿卡 / 退款红卡并按业务分源）+ WebAudio 区分音色 +
+   中文语音播报 + 标签栏闪烁 + 后台桌面通知。首次取基线，仅增量弹。 */
 const notifyOn = ref(localStorage.getItem("newOrderNotify") !== "off");
 function toggleNotify() {
   notifyOn.value = !notifyOn.value;
@@ -292,35 +292,59 @@ function toggleNotify() {
   if (notifyOn.value && "Notification" in window && Notification.permission === "default")
     void Notification.requestPermission();
 }
-const notifyCards = ref<
-  { key: string; id: string; no: string; amount: number; extra: number }[]
->([]);
+type NotifyKind = "order" | "refund";
+interface NotifyCard {
+  key: string;
+  kind: NotifyKind;
+  title: string;
+  id: string;
+  no: string;
+  amount: number;
+  extra: number;
+  path: string;
+}
+const notifyCards = ref<NotifyCard[]>([]);
 let orderWatermark: number | null = null;
+type RefundChannel = "day" | "nightAfterSale" | "night" | "parcel";
+let refundWatermarks: Record<RefundChannel, { count: number; latestId: string | null }> | null = null;
 let audioCtx: AudioContext | null = null;
-function dingTwice() {
+function playTone(notes: Array<{ delay: number; freq: number; duration: number }>) {
   try {
     audioCtx ??= new AudioContext();
     if (audioCtx.state === "suspended") void audioCtx.resume();
     const t0 = audioCtx.currentTime;
-    [0, 0.35].forEach((delay) => {
-      const o = audioCtx!.createOscillator();
-      const g = audioCtx!.createGain();
-      o.frequency.value = 1244;
-      g.gain.setValueAtTime(0.001, t0 + delay);
-      g.gain.exponentialRampToValueAtTime(0.22, t0 + delay + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + delay + 0.3);
-      o.connect(g).connect(audioCtx!.destination);
-      o.start(t0 + delay);
-      o.stop(t0 + delay + 0.32);
-    });
+    for (const n of notes) {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.frequency.value = n.freq;
+      g.gain.setValueAtTime(0.001, t0 + n.delay);
+      g.gain.exponentialRampToValueAtTime(0.22, t0 + n.delay + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + n.delay + n.duration);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t0 + n.delay);
+      o.stop(t0 + n.delay + n.duration + 0.02);
+    }
   } catch {
     /* 无声环境（未交互/被策略拦）忽略——浮窗仍有效 */
   }
 }
-/** IKHFWV 二轮（道哥）：叮叮后语音播报——浏览器本地 TTS（zh-CN），无音频资产 */
-function speakNewOrder() {
+function dingTwice() {
+  playTone([
+    { delay: 0, freq: 1244, duration: 0.3 },
+    { delay: 0.35, freq: 1244, duration: 0.3 },
+  ]);
+}
+/** 退款专用双音（高→低提醒音，与新订单叮叮声听感区分） */
+function dingRefund() {
+  playTone([
+    { delay: 0, freq: 988, duration: 0.24 },
+    { delay: 0.28, freq: 740, duration: 0.32 },
+  ]);
+}
+/** IKHFWV 二轮（道哥）：提示音后语音播报——浏览器本地 TTS（zh-CN），无音频资产 */
+function speakAlert(text: string) {
   try {
-    const u = new SpeechSynthesisUtterance("您有新的订单，请注意查收");
+    const u = new SpeechSynthesisUtterance(text);
     u.lang = "zh-CN";
     u.rate = 1;
     speechSynthesis.speak(u);
@@ -330,7 +354,7 @@ function speakNewOrder() {
 }
 /** IKHFWV 三轮：浏览器 autoplay 策略——页面刷新后需一次用户交互才允许出声。
  *  任意首次点击/按键即解锁（resume AudioContext + TTS warm）；运营点过菜单即常响。
- *  无声兜底：有未关浮窗时标题栏交替「🔔 新订单」，后台标签也醒目。 */
+ *  无声兜底：有未关浮窗时标题栏交替提示，后台标签也醒目。 */
 let audioUnlocked = false;
 function unlockAudio() {
   if (audioUnlocked) return;
@@ -349,22 +373,52 @@ window.addEventListener("pointerdown", unlockAudio, { once: true });
 window.addEventListener("keydown", unlockAudio, { once: true });
 let titleBlinkTimer: number | undefined;
 watch(
-  () => notifyCards.value.length,
-  (n) => {
+  () => notifyCards.value.map((c) => c.kind).join(","),
+  () => {
     const base = "不出寝食社管理后台";
     if (titleBlinkTimer) {
       clearInterval(titleBlinkTimer);
       titleBlinkTimer = undefined;
     }
-    if (n > 0) {
+    const orderCount = notifyCards.value.filter((c) => c.kind === "order").length;
+    const refundCount = notifyCards.value.filter((c) => c.kind === "refund").length;
+    if (orderCount > 0 || refundCount > 0) {
+      const badge =
+        orderCount > 0 && refundCount > 0
+          ? `🔔 新订单 ×${orderCount} · 退款 ×${refundCount}`
+          : refundCount > 0
+            ? `🔔 退款提醒 ×${refundCount}`
+            : `🔔 新订单 ×${orderCount}`;
       let on = false;
       titleBlinkTimer = window.setInterval(() => {
         on = !on;
-        document.title = on ? `🔔 新订单 ×${n}` : base;
+        document.title = on ? badge : base;
       }, 900);
     } else document.title = base;
   },
 );
+const REFUND_SOURCES: Array<{
+  key: RefundChannel;
+  title: string;
+  desktopTitle: string;
+  path: string;
+  perm: string;
+  activeSnapshot?: boolean;
+}> = [
+  { key: "day", title: "💸 白天售后退款", desktopTitle: "白天售后退款", path: "/after-sales", perm: "after-sales" },
+  { key: "nightAfterSale", title: "💸 夜宵售后申请", desktopTitle: "夜宵售后申请", path: "/night-orders", perm: "night-orders", activeSnapshot: true },
+  { key: "night", title: "💸 夜宵退款", desktopTitle: "夜宵退款", path: "/night-orders", perm: "night-orders" },
+  { key: "parcel", title: "💸 跑腿退款", desktopTitle: "跑腿退款", path: "/parcel-orders", perm: "parcel-orders" },
+];
+function pushDesktopNotification(title: string, body: string, path: string) {
+  if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
+  const n = new Notification(title, { body });
+  n.onclick = () => {
+    window.focus();
+    void router.push(path);
+    n.close();
+  };
+}
 async function pollNewOrders() {
   if (!notifyOn.value || !canSee("orders") || !localStorage.getItem("adminToken"))
     return;
@@ -372,30 +426,90 @@ async function pollNewOrders() {
     const d = await api.newOrderWatch();
     if (orderWatermark === null) {
       orderWatermark = d.todayPaid; // 首次=基线，存量不弹
+      if (d.refunds) {
+        refundWatermarks = {
+          day: { count: d.refunds.day.count, latestId: d.refunds.day.latest?.id ?? null },
+          nightAfterSale: { count: d.refunds.nightAfterSale.count, latestId: d.refunds.nightAfterSale.latest?.id ?? null },
+          night: { count: d.refunds.night.count, latestId: d.refunds.night.latest?.id ?? null },
+          parcel: { count: d.refunds.parcel.count, latestId: d.refunds.parcel.latest?.id ?? null },
+        };
+      }
       return;
     }
+    let hasNewOrder = false;
+    let hasNewRefund = false;
     if (d.todayPaid > orderWatermark && d.latest) {
       const extra = d.todayPaid - orderWatermark;
-      const key = `${d.latest.id}-${Date.now()}`;
+      const no = d.latest.orderNo.slice(-8);
       notifyCards.value.push({
-        key,
+        key: `order-${d.latest.id}-${Date.now()}`,
+        kind: "order",
+        title: "📦 新订单",
         id: d.latest.id,
-        no: d.latest.orderNo.slice(-8),
+        no,
         amount: d.latest.payableAmount,
         extra,
+        path: "/orders",
       });
-      dingTwice();
-      speakNewOrder();
-      if (
-        document.hidden &&
-        "Notification" in window &&
-        Notification.permission === "granted"
-      )
-        new Notification("新订单", {
-          body: `¥${(d.latest.payableAmount / 100).toFixed(2)} · 尾号 ${d.latest.orderNo.slice(-8)}${extra > 1 ? ` 等 ${extra} 单` : ""}`,
-        });
+      hasNewOrder = true;
+      pushDesktopNotification(
+        "新订单",
+        `¥${(d.latest.payableAmount / 100).toFixed(2)} · 尾号 ${no}${extra > 1 ? ` 等 ${extra} 单` : ""}`,
+        "/orders",
+      );
     }
     orderWatermark = d.todayPaid;
+
+    if (d.refunds) {
+      if (!refundWatermarks) {
+        refundWatermarks = {
+          day: { count: d.refunds.day.count, latestId: d.refunds.day.latest?.id ?? null },
+          nightAfterSale: { count: d.refunds.nightAfterSale.count, latestId: d.refunds.nightAfterSale.latest?.id ?? null },
+          night: { count: d.refunds.night.count, latestId: d.refunds.night.latest?.id ?? null },
+          parcel: { count: d.refunds.parcel.count, latestId: d.refunds.parcel.latest?.id ?? null },
+        };
+      } else {
+        for (const src of REFUND_SOURCES) {
+          const item = d.refunds[src.key];
+          const prev = refundWatermarks[src.key];
+          const delta =
+            item.count > prev.count
+              ? item.count - prev.count
+              : src.activeSnapshot && item.count === prev.count && item.count > 0 && item.latest && item.latest.id !== prev.latestId
+                ? 1
+                : 0;
+          if (delta > 0 && item.latest && canSee(src.perm)) {
+            const no = item.latest.orderNo.slice(-8);
+            notifyCards.value.push({
+              key: `refund-${src.key}-${item.latest.id}-${Date.now()}`,
+              kind: "refund",
+              title: src.title,
+              id: item.latest.id,
+              no,
+              amount: item.latest.amount,
+              extra: delta,
+              path: src.path,
+            });
+            hasNewRefund = true;
+            pushDesktopNotification(
+              src.desktopTitle,
+              `¥${(item.latest.amount / 100).toFixed(2)} · 尾号 ${no}${delta > 1 ? ` 等 ${delta} 笔` : ""}`,
+              src.path,
+            );
+          }
+          refundWatermarks[src.key] = { count: item.count, latestId: item.latest?.id ?? null };
+        }
+      }
+    }
+
+    if (hasNewOrder) {
+      dingTwice();
+      speakAlert("您有新的订单，请注意查收");
+    }
+    if (hasNewRefund) {
+      dingRefund();
+      speakAlert("您有新的退款申请，请注意处理");
+    }
   } catch {
     /* 轮询失败静默（登录过期由 request 层统一处理） */
   }
@@ -538,12 +652,13 @@ onBeforeUnmount(() => {
           >
             <span></span>
           </button>
-          <!-- IKHFWV 新订单提醒开关（订单菜单可见者显示；关=偏好本地记） -->
+          <!-- IKHFWV 新订单与退款提醒开关（订单菜单可见者显示；关=偏好本地记） -->
           <button
             v-if="canSee('orders')"
             class="notification notify-bell"
             :class="{ 'notify-bell--off': !notifyOn }"
-            :aria-label="notifyOn ? '新订单提醒开（点击关闭）' : '新订单提醒关（点击开启）'"
+            :aria-label="notifyOn ? '新订单与退款提醒开（点击关闭）' : '新订单与退款提醒关（点击开启）'"
+            :title="notifyOn ? '新订单与退款提醒已开启（点击关闭）' : '新订单与退款提醒已关闭（点击开启）'"
             @click="toggleNotify"
           >
             <span class="notify-bell-glyph">{{ notifyOn ? "🔔" : "🔕" }}</span>
@@ -609,14 +724,15 @@ onBeforeUnmount(() => {
       </ElForm>
       <template #footer><ElButton @click="pwdOpen = false">取消</ElButton><ElButton type="primary" :loading="pwdSaving" @click="submitPassword">确认修改</ElButton></template>
     </ElDialog>
-    <!-- IKHFWV 新订单浮窗栈：右下角，点击跳订单页 -->
+    <!-- IKHFWV 新订单与退款浮窗栈：右下角，点击跳对应处理页 -->
   <div v-if="!isLogin && notifyCards.length" class="new-order-toasts">
     <div
       v-for="c in notifyCards"
       :key="c.key"
       class="new-order-toast"
+      :class="{ 'new-order-toast--refund': c.kind === 'refund' }"
       role="alert"
-      @click="router.push('/orders'); dismissNotify(c.key)"
+      @click="router.push(c.path); dismissNotify(c.key)"
     >
       <button
         class="new-order-toast__close"
@@ -625,9 +741,9 @@ onBeforeUnmount(() => {
       >
         ×
       </button>
-      <b>📦 新订单</b>
+      <b>{{ c.title }}</b>
       <span>¥{{ (c.amount / 100).toFixed(2) }} · 尾号 {{ c.no }}</span>
-      <small v-if="c.extra > 1">共 {{ c.extra }} 个新订单</small>
+      <small v-if="c.extra > 1">{{ c.kind === 'refund' ? `共 ${c.extra} 笔新退款` : `共 ${c.extra} 个新订单` }}</small>
       <small v-else>点击卡片去处理</small>
     </div>
   </div>

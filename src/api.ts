@@ -841,11 +841,17 @@ export const api = {
       )}`,
     ),
   /** 订单状态计数（IKAJSP）：Tab 角标，返回原始状态→数量；hq 可带校区。 */
-  /** IKHFWV 新订单水位线（30s 轮询）：今日已支付累计+最新单摘要 */
+  /** IKHFWV 新订单与退款水位线（30s 轮询）：今日已支付订单 + 白天/夜宵/跑腿退款摘要 */
   newOrderWatch: () =>
     request<{
       todayPaid: number;
       latest: { id: string; orderNo: string; payableAmount: number } | null;
+      refunds?: {
+        day: { count: number; latest: { id: string; orderNo: string; amount: number } | null };
+        nightAfterSale: { count: number; latest: { id: string; orderNo: string; amount: number } | null };
+        night: { count: number; latest: { id: string; orderNo: string; amount: number } | null };
+        parcel: { count: number; latest: { id: string; orderNo: string; amount: number } | null };
+      };
     }>("/admin/orders/new-order-watch"),
   orderStatusCounts: (campusId?: string) =>
     request<Record<string, number>>(
