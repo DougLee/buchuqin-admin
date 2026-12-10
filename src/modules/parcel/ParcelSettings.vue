@@ -42,8 +42,9 @@ async function load() {
   error.value = "";
   try {
     const data = await parcel<Config>(props.campus, "config");
-    const s: Settings = Object.assign({ open: true, limit: 5, stations: [], prices: {} }, data.settings);
+    const s: Settings = Object.assign({ open: true, acceptMinutes: 60, limit: 5, stations: [], prices: {} }, data.settings);
     s.open = s.open !== false;
+    s.acceptMinutes = s.acceptMinutes ?? 60;
     s.limit = s.limit ?? 5;
     s.stations = (s.stations || []).map((st) => ({
       ...st,
@@ -147,6 +148,7 @@ async function save() {
       settings: {
         ...s,
         open: s.open !== false,
+        acceptMinutes: Math.max(5, Math.min(1440, Math.round(Number(s.acceptMinutes ?? 60)))),
         limit: Math.max(1, Math.round(Number(s.limit ?? 5))),
         stations: s.stations.map((st) => ({
           ...st,
@@ -195,6 +197,12 @@ onMounted(load);
             <ElFormItem label="单人同时配送上限（单）">
               <ElInputNumber v-model="settings.limit" :min="1" :max="50" :step="1" :precision="0" style="width: 180px" />
               <div class="ps-hint">默认 5 单；进行中订单达上限后不可继续抢单。</div>
+            </ElFormItem>
+          </ElCol>
+          <ElCol :xs="24" :sm="12" :lg="8">
+            <ElFormItem label="无人接单自动关闭（分钟）">
+              <ElInputNumber v-model="settings.acceptMinutes" :min="5" :max="1440" :step="5" :precision="0" style="width: 180px" />
+              <div class="ps-hint">默认 60 分钟；超时无人接单将自动关闭并原路全额退款。</div>
             </ElFormItem>
           </ElCol>
         </ElRow>

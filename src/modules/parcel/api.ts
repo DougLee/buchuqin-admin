@@ -37,6 +37,7 @@ export interface Station {
 }
 export interface Settings {
   open?: boolean;
+  acceptMinutes?: number;
   pickupMinutes?: number;
   limit?: number;
   stations: Station[];
