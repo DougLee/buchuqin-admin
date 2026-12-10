@@ -1050,6 +1050,7 @@ export const api = {
   /** 新建组织：name/shortName/wxAppId 必填唯一（登记后 AppID→组织映射即生效）。 */
   createOrganization: (data: {
     nightEnabled?: boolean;
+    parcelEnabled?: boolean;
     name: string;
     shortName: string;
     wxAppId: string;
@@ -1081,6 +1082,7 @@ export const api = {
     id: string,
     data: Partial<{
       nightEnabled: boolean;
+      parcelEnabled: boolean;
       name: string;
       shortName: string;
       wxAppId: string | null;
@@ -1151,6 +1153,7 @@ export const api = {
     id: string,
     data: Partial<{
       nightEnabled: boolean;
+      parcelEnabled: boolean;
       organizationId: string;
       name: string;
       shortName: string;

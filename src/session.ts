@@ -40,8 +40,10 @@ export interface MeMenu {
 
 /** GET /admin/rbac/permmenu 返回的授权上下文。 */
 export interface NightAccess { authorized: boolean; enrolled: boolean; enabled: boolean; history?: boolean }
+export type ParcelAccess = NightAccess;
 export interface RbacMe {
   nightAccess?: NightAccess;
+  parcelAccess?: ParcelAccess;
   account: {
     id: string;
     username: string;
@@ -205,6 +207,8 @@ export const patterns = ref<Set<string>>(new Set());
 export const menuTree = ref<MeMenu[]>([]);
 export const nightAccess = ref<NightAccess>({ authorized: false, enrolled: false, enabled: false });
 export const nightEnabled = computed(() => nightAccess.value.enabled);
+export const parcelAccess = ref<ParcelAccess>({ authorized: false, enrolled: false, enabled: false });
+export const parcelEnabled = computed(() => parcelAccess.value.enabled);
 export const isSuper = ref(false);
 export const isPlatform = ref(false);
 /** 账号固有数据边界；不能由角色授权 scope 推导。 */
@@ -350,6 +354,7 @@ export function applyRbac(me: RbacMe) {
   }
 
   nightAccess.value = me.nightAccess ?? { authorized: false, enrolled: false, enabled: false };
+  parcelAccess.value = me.parcelAccess ?? { authorized: false, enrolled: false, enabled: false };
   patterns.value = new Set(me.perms ?? []);
   platformPatterns.value = new Set(me.platformPerms ?? []);
   menuTree.value = Array.isArray(me.menus) ? me.menus : [];
@@ -413,6 +418,7 @@ export async function loadRbac(): Promise<boolean> {
     accountOrgLevel.value = "campus";
     accountOrganizationId.value = null;
     nightAccess.value = { authorized: false, enrolled: false, enabled: false };
+    parcelAccess.value = { authorized: false, enrolled: false, enabled: false };
     rbacLoaded.value = false;
     capabilities.value = [];
     return false;
@@ -432,6 +438,7 @@ export function clearSession() {
   accountOrgLevel.value = "campus";
   accountOrganizationId.value = null;
   nightAccess.value = { authorized: false, enrolled: false, enabled: false };
+  parcelAccess.value = { authorized: false, enrolled: false, enabled: false };
   rbacRoles.value = [];
   switchableCampuses.value = [];
   activeCampus.value = "";
@@ -446,5 +453,6 @@ export function clearSession() {
 // Changing the selected campus must not reuse the previous campus enrollment.
 watch(activeCampus, () => {
   nightAccess.value = { authorized: false, enrolled: false, enabled: false };
-  menuTree.value = menuTree.value.filter(m => m.code !== "g.night" && !m.code.startsWith("night-"));
+  parcelAccess.value = { authorized: false, enrolled: false, enabled: false };
+  menuTree.value = menuTree.value.filter(m => m.code !== "g.night" && !m.code.startsWith("night-") && m.code !== "g.parcel" && !m.code.startsWith("parcel-"));
 }, { flush: "sync" });

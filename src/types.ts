@@ -68,6 +68,7 @@ export interface Campus {
 /** 组织（IKKRMM 基线只读）：列表行为平台聚合口径，微信敏感凭据后端只回布尔位。 */
 export interface AdminOrganization {
   nightEnabled: boolean;
+  parcelEnabled?: boolean;
   id: string;
   name: string;
   shortName: string;

@@ -113,7 +113,9 @@ const fields = computed(() => {
     ["下单用户", o.buyerName || o.buyerId],
     ["当前接单人", o.runnerName || o.runnerId],
     ["当前保管人", o.custodianName || o.custodianId],
-    ["站点取件码", o.pickupCode],
+    ...(o.pickupFields?.length
+      ? o.pickupFields.map((f) => [f.label, f.value || "—"] as [string, string])
+      : [["站点取件码", o.pickupCode]]),
     ...(o.receiptCode ? [["收货码（仅超管可见）", o.receiptCode]] : []),
     ["取件预留", [o.pickupName, o.pickupPhone].filter(Boolean).join(" · ")],
     ["收货联系人", [o.contactName, o.contactPhone].filter(Boolean).join(" · ")],

@@ -21,6 +21,11 @@ export const statusName: Record<string, string> = {
   closed: "已关闭",
 };
 
+export interface PickupField {
+  key: string;
+  label: string;
+  required: boolean;
+}
 export interface Station {
   id: string;
   name: string;
@@ -28,6 +33,7 @@ export interface Station {
   enabled: boolean;
   needName?: boolean;
   needPhone?: boolean;
+  fields?: PickupField[];
 }
 export interface Settings {
   open?: boolean;
@@ -89,6 +95,7 @@ export interface ParcelOrder {
   contactName?: string;
   contactPhone?: string;
   pickupCode?: string;
+  pickupFields?: Array<{ key: string; label: string; value: string }>;
   receiptCode?: string;
   pickupName?: string;
   pickupPhone?: string;
@@ -149,6 +156,8 @@ export interface Stats {
   avgMinutes: number | null;
   inProgress: number;
   zeroOrders: number;
+  couponCount?: number;
+  couponDiscount?: number;
   campusCost: number;
   platformCost: number;
   originalDiscount: number;

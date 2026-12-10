@@ -12,9 +12,13 @@ import {
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import type { AdminOrganization, Campus } from "../../../../types";
 import { fenToYuan, yuanToFen } from "../../../../utils/money";
+import { canParcel, parcel, messageOf as parcelMsg } from "../../../parcel/api";
+import type { Config as ParcelConfig, Party, Split } from "../../../parcel/api";
 type CampusRow = Campus & {
   nightEnabled?: boolean;
   nightAccess?: import("../../../../session").NightAccess;
+  parcelEnabled?: boolean;
+  parcelAccess?: import("../../../../session").ParcelAccess;
   deliveryFeeInstant?: number;
   deliveryFeeScheduled?: number;
   deliveryThreshold?: number;
@@ -40,8 +44,90 @@ const form = reactive({
   baseSalary: 0,
 });
 const enrolling = ref("");
+const parcelEnrolling = ref("");
 const showNightEnrollment = computed(() => rows.value.some(row => row.nightAccess?.authorized));
 const canEnrollNight = computed(() => hasPerm("PATCH /admin/campuses/:id") && (isSuper.value || accountOrgLevel.value === "org"));
+const showParcelEnrollment = computed(() => rows.value.some(row => row.parcelAccess?.authorized));
+const canEnrollParcel = computed(() => hasPerm("PATCH /admin/campuses/:id") && (isSuper.value || accountOrgLevel.value === "org"));
+const canConfigParcelSplit = computed(() => isSuper.value || canParcel("PUT", "platform"));
+
+async function enrollParcel(row: CampusRow) {
+  if (!row.parcelAccess?.authorized || !canEnrollParcel.value || parcelEnrolling.value) return;
+  const enabled = !row.parcelEnabled;
+  if (!enabled) {
+    try { await ElMessageBox.confirm("关闭后停止新下单，已有生效订单、收货及周账结算继续处理。", "关闭跑腿服务", { type: "warning" }); }
+    catch { return; }
+  }
+  parcelEnrolling.value = row.id;
+  try {
+    await api.updateCampus(row.id, { parcelEnabled: enabled });
+    await Promise.all([load(), loadRbac()]);
+    notify(enabled ? "本校区已开通跑腿服务，可配置站点、服务费与分成" : "本校区已关闭跑腿服务");
+  } catch (error) { notify(error instanceof Error ? error.message : "跑腿开通状态更新失败", "error"); }
+  finally { parcelEnrolling.value = ""; }
+}
+
+const splitOpen = ref(false);
+const splitLoading = ref(false);
+const splitSaving = ref(false);
+const splitCampus = ref<CampusRow | null>(null);
+const splitForm = reactive({ runner: 70, campus: 20, platform: 10, campusCouponPct: 70, platformCouponPct: 30, enabled: true });
+const splitTotal = computed(() => Number(((splitForm.runner || 0) + (splitForm.campus || 0) + (splitForm.platform || 0)).toFixed(2)));
+const splitValid = computed(() => Math.round(splitTotal.value * 100) === 10000);
+function setCampusCoupon(v: number | undefined) {
+  const n = Math.min(100, Math.max(0, Number(v ?? 0)));
+  splitForm.campusCouponPct = Number(n.toFixed(2));
+  splitForm.platformCouponPct = Number((100 - splitForm.campusCouponPct).toFixed(2));
+}
+function setPlatformCoupon(v: number | undefined) {
+  const n = Math.min(100, Math.max(0, Number(v ?? 0)));
+  splitForm.platformCouponPct = Number(n.toFixed(2));
+  splitForm.campusCouponPct = Number((100 - splitForm.platformCouponPct).toFixed(2));
+}
+async function openParcelSplit(row: CampusRow) {
+  splitCampus.value = row;
+  splitOpen.value = true;
+  splitLoading.value = true;
+  try {
+    const data = await parcel<ParcelConfig>(row.id, "config");
+    const p = data.platform || { enabled: !!row.parcelEnabled, campusCouponBps: 7000, platformCouponBps: 3000 };
+    const src = p.defaultSplit;
+    splitForm.enabled = p.enabled ?? !!row.parcelEnabled;
+    splitForm.campusCouponPct = Number(((p.campusCouponBps ?? 7000) / 100).toFixed(2));
+    splitForm.platformCouponPct = Number((100 - splitForm.campusCouponPct).toFixed(2));
+    splitForm.runner = src?.runner?.kind === "bps" ? Number(((src.runner.value ?? 7000) / 100).toFixed(2)) : 70;
+    splitForm.campus = src?.campus?.kind === "bps" ? Number(((src.campus.value ?? 2000) / 100).toFixed(2)) : 20;
+    splitForm.platform = src?.platform?.kind === "bps" ? Number(((src.platform.value ?? 1000) / 100).toFixed(2)) : 10;
+  } catch (e) {
+    notify(parcelMsg(e), "error");
+    splitOpen.value = false;
+  } finally {
+    splitLoading.value = false;
+  }
+}
+async function saveParcelSplit() {
+  if (!splitCampus.value || splitSaving.value) return;
+  if (!splitValid.value) { notify(`分成比例合计须为 100%，当前为 ${splitTotal.value}%`, "error"); return; }
+  splitSaving.value = true;
+  try {
+    const unified: Record<Party, Split> = {
+      runner: { kind: "bps", value: Math.round((splitForm.runner || 0) * 100) },
+      station: { kind: "bps", value: 0 },
+      campus: { kind: "bps", value: Math.round((splitForm.campus || 0) * 100) },
+      platform: { kind: "bps", value: Math.round((splitForm.platform || 0) * 100) },
+    };
+    const campusBps = Math.round(splitForm.campusCouponPct * 100);
+    await parcel(splitCampus.value.id, "platform", {}, "PUT", {
+      platform: { enabled: splitCampus.value.parcelEnabled === true, campusCouponBps: campusBps, platformCouponBps: 10000 - campusBps, defaultSplit: unified, splits: {} },
+    });
+    notify("跑腿分成与优惠比例已保存");
+    splitOpen.value = false;
+  } catch (e) {
+    notify(parcelMsg(e), "error");
+  } finally {
+    splitSaving.value = false;
+  }
+}
 async function enrollNight(row: CampusRow) {
   if (!row.nightAccess?.authorized || !canEnrollNight.value || enrolling.value) return;
   const enabled = !row.nightEnabled;
@@ -211,7 +297,7 @@ onMounted(load);
           prop="buildings"
           label="楼栋"
           width="90"
-        /><ElTableColumn prop="users" label="用户" width="90" /><ElTableColumn v-if="showNightEnrollment" label="夜宵服务" min-width="160"><template #default="{ row }"><template v-if="row.nightAccess?.authorized && row.type !== 'hq'"><ElTag :type="row.nightEnabled ? 'success' : 'info'">{{ row.nightEnabled ? '已开通' : '未开通' }}</ElTag><ElButton v-if="canEnrollNight" link :loading="enrolling === row.id" :disabled="!!enrolling" @click="enrollNight(asCampus(row))">{{ row.nightEnabled ? '关闭' : '开通' }}</ElButton></template><span v-else>—</span></template></ElTableColumn><ElTableColumn
+        /><ElTableColumn prop="users" label="用户" width="90" /><ElTableColumn v-if="showNightEnrollment" label="夜宵服务" min-width="150"><template #default="{ row }"><template v-if="row.nightAccess?.authorized && row.type !== 'hq'"><ElTag :type="row.nightEnabled ? 'success' : 'info'">{{ row.nightEnabled ? '已开通' : '未开通' }}</ElTag><ElButton v-if="canEnrollNight" link :loading="enrolling === row.id" :disabled="!!enrolling" @click="enrollNight(asCampus(row))">{{ row.nightEnabled ? '关闭' : '开通' }}</ElButton></template><span v-else>—</span></template></ElTableColumn><ElTableColumn v-if="showParcelEnrollment" label="跑腿服务" min-width="200"><template #default="{ row }"><template v-if="row.parcelAccess?.authorized && row.type !== 'hq'"><ElTag :type="row.parcelEnabled ? 'success' : 'info'">{{ row.parcelEnabled ? '已开通' : '未开通' }}</ElTag><ElButton v-if="canEnrollParcel" link :loading="parcelEnrolling === row.id" :disabled="!!parcelEnrolling" @click="enrollParcel(asCampus(row))">{{ row.parcelEnabled ? '关闭' : '开通' }}</ElButton><ElButton v-if="row.parcelEnabled && canConfigParcelSplit" link type="primary" @click="openParcelSplit(asCampus(row))">分成配置</ElButton></template><span v-else>—</span></template></ElTableColumn><ElTableColumn
           label="操作"
           width="100"
           ><template #default="{ row }"
@@ -295,9 +381,31 @@ onMounted(load);
         ><ElButton type="primary" :loading="saving" @click="save"
           >保存</ElButton
         ></template
-      ></ElDialog
-    ></AdminPageShell
-  >
+      ></ElDialog>
+    <ElDialog v-model="splitOpen" :title="`跑腿分成配置 · ${splitCampus?.name || ''}`" width="min(560px, calc(100vw - 32px))" :close-on-click-modal="false">
+      <ElForm v-loading="splitLoading" label-position="top" :disabled="splitSaving">
+        <p style="margin: 0 0 12px; font-size: 13px; color: var(--muted, #64748b)">按优惠前服务费比例分成（驿站不参与分成），三方合计须等于 100%。</p>
+        <ElRow :gutter="16">
+          <ElCol :xs="24" :sm="8"><ElFormItem label="跑腿员（%）"><ElInputNumber v-model="splitForm.runner" :min="0" :max="100" :precision="2" :step="5" /></ElFormItem></ElCol>
+          <ElCol :xs="24" :sm="8"><ElFormItem label="校方运营（%）"><ElInputNumber v-model="splitForm.campus" :min="0" :max="100" :precision="2" :step="5" /></ElFormItem></ElCol>
+          <ElCol :xs="24" :sm="8"><ElFormItem label="平台（%）"><ElInputNumber v-model="splitForm.platform" :min="0" :max="100" :precision="2" :step="5" /></ElFormItem></ElCol>
+        </ElRow>
+        <div style="margin-bottom: 14px">
+          <ElTag :type="splitValid ? 'success' : 'danger'" effect="light">合计 {{ splitTotal }}%{{ splitValid ? "" : "（须等于 100%）" }}</ElTag>
+        </div>
+        <ElDivider />
+        <p style="margin: 0 0 12px; font-size: 13px; color: var(--muted, #64748b)">跑腿优惠券补贴承担比例（合计 100%）：</p>
+        <ElRow :gutter="16">
+          <ElCol :xs="24" :sm="12"><ElFormItem label="校方承担优惠（%）"><ElInputNumber :model-value="splitForm.campusCouponPct" :min="0" :max="100" :precision="2" :step="5" @update:model-value="setCampusCoupon" /></ElFormItem></ElCol>
+          <ElCol :xs="24" :sm="12"><ElFormItem label="平台承担优惠（%）"><ElInputNumber :model-value="splitForm.platformCouponPct" :min="0" :max="100" :precision="2" :step="5" @update:model-value="setPlatformCoupon" /></ElFormItem></ElCol>
+        </ElRow>
+      </ElForm>
+      <template #footer>
+        <ElButton @click="splitOpen = false">取消</ElButton>
+        <ElButton type="primary" :disabled="!splitValid" :loading="splitSaving" @click="saveParcelSplit">保存分成配置</ElButton>
+      </template>
+    </ElDialog>
+  </AdminPageShell>
 </template>
 <style scoped>
 :deep(.el-select),
