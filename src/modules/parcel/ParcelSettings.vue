@@ -10,6 +10,13 @@ const DEFAULT_PRICES: Record<Size, Record<Mode, number>> = {
   medium: { downstairs: 300, room: 400 },
   large: { downstairs: 500, room: 600 },
 };
+
+const PRESET_FIELDS = [
+  { key: "pickupCode", defaultLabel: "取件码", desc: "快递驿站/快递柜专用，支持截图 OCR 自动识别" },
+  { key: "orderNo", defaultLabel: "订单号", desc: "零食店/外卖单号专用，后续可直接打通白天零食店订单" },
+  { key: "pickupNote", defaultLabel: "取货备注", desc: "物品说明、货架号或特殊取货提示" },
+] as const;
+const PRESET_KEYS = new Set<string>(PRESET_FIELDS.map((p) => p.key));
 const defaultFields = (): PickupField[] => [{ key: "pickupCode", label: "取件码", required: true }];
 
 const props = defineProps<{ campus: string }>();
@@ -58,16 +65,72 @@ async function load() {
 const addStation = () => settings.value?.stations.push({ id: crypto.randomUUID(), name: "", enabled: true, fields: defaultFields() });
 const removeStation = (index: number) => settings.value?.stations.splice(index, 1);
 const asStation = (row: unknown) => row as Station;
-function addField(st: Station) {
-  (st.fields ||= []).push({ key: "f_" + Math.random().toString(36).slice(2, 8), label: "", required: false });
+
+/* ---------- 取件凭证字段配置弹窗（语义预设 + 自定义扩展） ---------- */
+interface PresetDraft {
+  key: string;
+  defaultLabel: string;
+  desc: string;
+  enabled: boolean;
+  label: string;
+  required: boolean;
 }
-function removeField(st: Station, index: number) {
-  if (!st.fields || st.fields.length <= 1) {
-    ElMessage.warning("每个取件点至少保留 1 项取件凭证字段");
+const fieldDialogOpen = ref(false);
+const editingStation = ref<Station | null>(null);
+const presetDrafts = ref<PresetDraft[]>([]);
+const customDrafts = ref<PickupField[]>([]);
+
+function openFieldDialog(st: Station) {
+  editingStation.value = st;
+  const current = st.fields?.length ? st.fields : defaultFields();
+  const byKey = new Map(current.map((f) => [f.key, f]));
+  presetDrafts.value = PRESET_FIELDS.map((p) => {
+    const hit = byKey.get(p.key);
+    return {
+      key: p.key,
+      defaultLabel: p.defaultLabel,
+      desc: p.desc,
+      enabled: !!hit,
+      label: hit?.label || p.defaultLabel,
+      required: hit ? hit.required !== false : p.key !== "pickupNote",
+    };
+  });
+  customDrafts.value = current.filter((f) => !PRESET_KEYS.has(f.key)).map((f) => ({ ...f }));
+  fieldDialogOpen.value = true;
+}
+
+function addCustomDraft() {
+  customDrafts.value.push({ key: "custom_" + Math.random().toString(36).slice(2, 8), label: "", required: false });
+}
+function removeCustomDraft(index: number) {
+  customDrafts.value.splice(index, 1);
+}
+
+function applyFieldDialog() {
+  if (!editingStation.value) return;
+  const result: PickupField[] = [];
+  for (const p of presetDrafts.value) {
+    if (!p.enabled) continue;
+    result.push({ key: p.key, label: p.label.trim() || p.defaultLabel, required: p.required });
+  }
+  for (const c of customDrafts.value) {
+    if (!c.label.trim()) continue;
+    result.push({ key: c.key, label: c.label.trim(), required: c.required });
+  }
+  if (!result.length) {
+    ElMessage.error("请至少启用或填写 1 项取件凭证字段");
     return;
   }
-  st.fields.splice(index, 1);
+  editingStation.value.fields = result;
+  fieldDialogOpen.value = false;
 }
+
+function fieldTagType(key: string): "success" | "primary" | "info" {
+  if (key === "pickupCode") return "success";
+  if (key === "orderNo") return "primary";
+  return "info";
+}
+
 const priceRows = sizes.map((size) => ({ size }));
 
 async function save() {
@@ -91,7 +154,7 @@ async function save() {
           payee: (st.payee || "").trim() || st.name.trim(),
           fields: (st.fields || [])
             .map((f, idx) => ({
-              key: (f.key || "").trim() || `f_${idx + 1}`,
+              key: (f.key || "").trim() || `custom_${idx + 1}`,
               label: f.label.trim(),
               required: f.required !== false,
             }))
@@ -142,30 +205,33 @@ onMounted(load);
         <div class="ps-section__head">
           <div>
             <h3>取件站点与凭证字段</h3>
-            <span class="ps-hint">不同取件点可自定义下单时需要填写的凭证项（如驿站填「取件码」，零食店填「订单号」「商品备注」）。</span>
+            <span class="ps-hint">按固定语义字段绑定系统能力（取件码支持 OCR、订单号可打通零食店），同时支持追加自定义字段。</span>
           </div>
           <ElButton v-if="canEditCampus" size="small" type="primary" plain @click="addStation">添加站点</ElButton>
         </div>
         <ElTable :data="settings.stations" border empty-text="暂未添加取件站点">
-          <ElTableColumn label="站点名称" min-width="190">
+          <ElTableColumn label="站点名称" min-width="200">
             <template #default="{ row }"><ElInput v-model.trim="asStation(row).name" placeholder="如：菜鸟驿站 / 零食店" /></template>
           </ElTableColumn>
           <ElTableColumn label="状态" width="90" align="center">
             <template #default="{ row }"><ElSwitch v-model="asStation(row).enabled" /></template>
           </ElTableColumn>
-          <ElTableColumn label="取件凭证字段（可自定义增删与是否必填）" min-width="340">
+          <ElTableColumn label="取件凭证" min-width="320">
             <template #default="{ row }">
-              <div class="ps-fields">
-                <div v-for="(f, fi) in asStation(row).fields" :key="f.key || fi" class="ps-field-row">
-                  <ElInput v-model.trim="f.label" size="small" placeholder="如：取件码 / 订单号" style="width: 160px" />
-                  <ElCheckbox v-model="f.required">必填</ElCheckbox>
-                  <ElButton v-if="(asStation(row).fields?.length || 0) > 1" link type="danger" size="small" @click="removeField(asStation(row), fi)">移除</ElButton>
-                </div>
-                <ElButton v-if="canEditCampus" link type="primary" size="small" @click="addField(asStation(row))">+ 添加字段</ElButton>
+              <div class="ps-field-summary">
+                <ElTag
+                  v-for="f in asStation(row).fields"
+                  :key="f.key"
+                  :type="fieldTagType(f.key)"
+                  effect="light"
+                >
+                  {{ f.label }} · {{ f.required ? "必填" : "选填" }}
+                </ElTag>
+                <ElButton v-if="canEditCampus" link type="primary" size="small" @click="openFieldDialog(asStation(row))">配置凭证</ElButton>
               </div>
             </template>
           </ElTableColumn>
-          <ElTableColumn label="操作" width="80" align="center">
+          <ElTableColumn label="操作" width="84" align="center">
             <template #default="{ $index }"><ElButton link type="danger" @click="removeStation($index)">删除</ElButton></template>
           </ElTableColumn>
         </ElTable>
@@ -196,6 +262,49 @@ onMounted(load);
       <div class="ps-footer"><ElButton v-if="canEditCampus" type="primary" :loading="saving" @click="save">保存校区配置</ElButton></div>
     </ElForm>
   </section>
+
+  <ElDialog
+    v-model="fieldDialogOpen"
+    :title="`配置取件凭证 · ${editingStation?.name || '新站点'}`"
+    width="min(620px, calc(100vw - 32px))"
+    :close-on-click-modal="false"
+  >
+    <div class="pf-modal">
+      <div class="pf-sec-title">标准语义字段（系统按固定标识绑定 OCR / 零食店打通能力）</div>
+      <div v-for="p in presetDrafts" :key="p.key" class="pf-preset" :class="{ active: p.enabled }">
+        <div class="pf-preset__top">
+          <ElCheckbox v-model="p.enabled">
+            <strong>{{ p.defaultLabel }}</strong>
+            <span class="pf-key">{{ p.key }}</span>
+          </ElCheckbox>
+          <ElCheckbox v-if="p.enabled" v-model="p.required">设为必填</ElCheckbox>
+        </div>
+        <div class="pf-preset__desc">{{ p.desc }}</div>
+        <div v-if="p.enabled" class="pf-preset__rename">
+          <span>小程序显示名称：</span>
+          <ElInput v-model.trim="p.label" size="small" maxlength="20" :placeholder="p.defaultLabel" style="width: 200px" />
+        </div>
+      </div>
+
+      <ElDivider />
+      <div class="pf-custom-head">
+        <span class="pf-sec-title" style="margin: 0">自定义扩展字段（选填，用于特殊业务）</span>
+        <ElButton size="small" type="primary" plain @click="addCustomDraft">+ 添加自定义字段</ElButton>
+      </div>
+      <p v-if="!customDrafts.length" class="ps-hint" style="margin: 8px 0 0">暂无自定义字段；如需收集「档口号」「取餐口」等可点击右上角添加。</p>
+      <div v-else class="pf-custom-list">
+        <div v-for="(c, idx) in customDrafts" :key="c.key" class="pf-custom-row">
+          <ElInput v-model.trim="c.label" size="small" maxlength="20" placeholder="输入字段名称，如：档口号" style="flex: 1" />
+          <ElCheckbox v-model="c.required">必填</ElCheckbox>
+          <ElButton link type="danger" size="small" @click="removeCustomDraft(idx)">删除</ElButton>
+        </div>
+      </div>
+    </div>
+    <template #footer>
+      <ElButton @click="fieldDialogOpen = false">取消</ElButton>
+      <ElButton type="primary" @click="applyFieldDialog">应用到该站点</ElButton>
+    </template>
+  </ElDialog>
 </template>
 <style scoped>
 .cc-panel {
@@ -219,16 +328,11 @@ onMounted(load);
   font-weight: 600;
   color: var(--text, #1e293b);
 }
-.ps-fields {
+.ps-field-summary {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-.ps-field-row {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .ps-hint {
   margin-top: 4px;
@@ -238,5 +342,72 @@ onMounted(load);
 }
 .ps-footer {
   margin-top: 20px;
+}
+.pf-modal {
+  display: grid;
+  gap: 10px;
+}
+.pf-sec-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text, #1e293b);
+  margin-bottom: 4px;
+}
+.pf-preset {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line, #dce6df);
+  background: #f9fbfa;
+  transition: all 0.15s ease;
+}
+.pf-preset.active {
+  background: #f2faf5;
+  border-color: #a9dec0;
+}
+.pf-preset__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pf-key {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.06);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--muted, #64748b);
+}
+.pf-preset__desc {
+  margin-top: 4px;
+  padding-left: 24px;
+  font-size: 12px;
+  color: var(--muted, #64748b);
+}
+.pf-preset__rename {
+  margin-top: 10px;
+  padding-left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted, #64748b);
+}
+.pf-custom-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pf-custom-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.pf-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 </style>
