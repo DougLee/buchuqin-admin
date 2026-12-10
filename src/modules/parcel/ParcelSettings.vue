@@ -63,7 +63,7 @@ async function load() {
       for (const mode of modes) if (row[mode] == null) row[mode] = DEFAULT_PRICES[size][mode];
     }
     const p: Platform = Object.assign({ enabled: false, campusCouponBps: 7000, platformCouponBps: 3000 }, data.platform);
-    const src = p.defaultSplit || s.stations.map((st) => p.splits?.[st.id]?.small?.downstairs).find((r) => r?.runner?.kind === "bps");
+    const src = p.defaultSplit;
     splitPercent.value =
       src?.runner?.kind === "bps" && src.campus?.kind === "bps" && src.platform?.kind === "bps"
         ? {

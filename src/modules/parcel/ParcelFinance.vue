@@ -21,6 +21,7 @@ const target = ref<Bill>();
 const reference = ref("");
 const asBill = (row: unknown) => row as Bill;
 
+const netParties = parties.filter((p) => p !== "station");
 const billStatus: Record<string, { label: string; tag: "warning" | "success" | "info" }> = {
   payable: { label: "待付款", tag: "warning" },
   pending: { label: "待付款", tag: "warning" },
@@ -116,7 +117,7 @@ watch(() => [props.campus, props.tab, page.value, pageSize.value], load, { immed
           <div class="pf-kpi__label">{{ k }}</div>
           <div class="pf-kpi__val">{{ v }}</div>
         </div>
-        <div v-for="p in parties" :key="p" class="pf-kpi pf-kpi--accent">
+        <div v-for="p in netParties" :key="p" class="pf-kpi pf-kpi--accent">
           <div class="pf-kpi__label">{{ partyName[p] }}净结算</div>
           <div class="pf-kpi__val">¥{{ fenToYuan(stats.net[p] || 0) }}</div>
         </div>
