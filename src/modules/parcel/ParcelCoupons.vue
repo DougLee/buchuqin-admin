@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
+import { api, fetchAllPages } from "../../api";
+import type { AdminUser } from "../../types";
 import { fmtDateTime } from "../../utils/datetime";
 import { fenToYuan, yuanToFen } from "../../utils/money";
 import AdminPagination from "../../shared/ui/AdminPagination.vue";
@@ -19,9 +21,78 @@ const formError = ref("");
 const open = ref(false);
 const increasingStock = ref(false);
 const target = ref<Coupon>();
-const userId = ref("");
 const config = ref<Config>();
+const fallbackBuildings = ref<{ id: string; name: string }[]>([]);
 const asCoupon = (row: unknown) => row as Coupon;
+
+// 定向发放弹窗（对齐零食优惠券：按手机号 / 按寝室 / 按用户）
+const issueOpen = ref(false);
+const issueTarget = ref<Coupon>();
+const issueMode = ref<"phones" | "rooms" | "users">("phones");
+const issuePhones = ref("");
+const issueBuildingId = ref("");
+const issueFloor = ref<number | null>(null);
+const issueRoomNos = ref("");
+const issueCountInput = ref<number | null>(1);
+const issueUsers = ref<AdminUser[]>([]);
+const issueUsersLoadedCampus = ref("");
+const issueUsersLoading = ref(false);
+const issueUserSearch = ref("");
+const issueChecked = ref<Record<string, boolean>>({});
+const issueError = ref("");
+const issuing = ref(false);
+
+const buildings = computed(() =>
+  config.value?.buildings?.length ? config.value.buildings : fallbackBuildings.value,
+);
+
+function issueTokenList(text: string): string[] {
+  return text
+    .split(/[\s,，;；]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+const issuePhoneList = computed(() => [...new Set(issueTokenList(issuePhones.value))]);
+const issueRoomNoList = computed(() => [...new Set(issueTokenList(issueRoomNos.value))]);
+const selectedUserIds = computed(() =>
+  Object.keys(issueChecked.value).filter((id) => issueChecked.value[id]),
+);
+const issueUserFiltered = computed(() => {
+  const kw = issueUserSearch.value.trim();
+  if (!kw) return issueUsers.value;
+  return issueUsers.value.filter(
+    (u) =>
+      u.nickname.includes(kw) ||
+      (u.phone || u.phoneMasked || "").includes(kw) ||
+      u.id.includes(kw),
+  );
+});
+const issueReady = computed(() => {
+  if (issueMode.value === "phones") return issuePhoneList.value.length > 0;
+  if (issueMode.value === "rooms") return !!issueBuildingId.value;
+  return selectedUserIds.value.length > 0;
+});
+const issueBudget = computed(() => {
+  const p = config.value?.platform;
+  const item = issueTarget.value;
+  if (!item || p?.campusCouponBps == null || p?.platformCouponBps == null) return;
+  const per = Math.max(1, Math.round(issueCountInput.value ?? 1));
+  const unitCampus = Math.round((item.amount * p.campusCouponBps) / 10000);
+  const unitPlatform = item.amount - unitCampus;
+  const count =
+    issueMode.value === "phones"
+      ? issuePhoneList.value.length * per
+      : issueMode.value === "users"
+        ? selectedUserIds.value.length * per
+        : 0;
+  return {
+    unitCampus,
+    unitPlatform,
+    count,
+    campus: unitCampus * count,
+    platform: unitPlatform * count,
+  };
+});
 
 function blank() {
   return {
@@ -46,6 +117,24 @@ const budget = computed(() => {
   const campus = Math.round((amountFen * p.campusCouponBps) / 10000) * count;
   return { campus, platform: amountFen * count - campus };
 });
+
+async function loadConfig() {
+  if (!props.campus) return;
+  if (canParcel("GET", "config")) {
+    try {
+      config.value = await parcel<Config>(props.campus, "config");
+    } catch {
+      config.value = undefined;
+    }
+  }
+  if (!config.value?.buildings?.length) {
+    fetchAllPages(api.buildings)
+      .then((list) => {
+        fallbackBuildings.value = list.map((b) => ({ id: b.id, name: b.name }));
+      })
+      .catch(() => {});
+  }
+}
 
 async function load() {
   const id = ++seq;
@@ -74,14 +163,93 @@ function create() {
   open.value = true;
 }
 
+async function ensureIssueUsers() {
+  if (issueUsersLoading.value || issueUsersLoadedCampus.value === props.campus) return;
+  issueUsersLoading.value = true;
+  issueError.value = "";
+  try {
+    issueUsers.value = await fetchAllPages((query) => api.adminUsers(query, true));
+    issueUsersLoadedCampus.value = props.campus;
+  } catch {
+    issueError.value = "用户列表加载失败，可改用「按手机号」或「按寝室」方式发放";
+  } finally {
+    issueUsersLoading.value = false;
+  }
+}
+
 function issue(item: Coupon) {
-  increasingStock.value = false;
-  form.amountYuan = Number(fenToYuan(item.amount));
-  form.stock = 1;
-  target.value = item;
-  userId.value = "";
-  formError.value = "";
-  open.value = true;
+  issueTarget.value = item;
+  issueMode.value = "phones";
+  issuePhones.value = "";
+  issueBuildingId.value = "";
+  issueFloor.value = null;
+  issueRoomNos.value = "";
+  issueCountInput.value = 1;
+  issueUserSearch.value = "";
+  issueChecked.value = {};
+  issueError.value = "";
+  issueOpen.value = true;
+  if (!buildings.value.length) void loadConfig();
+}
+
+async function confirmIssue() {
+  if (!issueTarget.value || issuing.value) return;
+  issueError.value = "";
+  const body: {
+    userIds?: string[];
+    phones?: string[];
+    buildingId?: string;
+    floor?: number;
+    roomNos?: string[];
+    count?: number;
+  } = {};
+  if (issueMode.value === "phones") {
+    if (!issuePhoneList.value.length) {
+      issueError.value = "请输入至少一个手机号";
+      return;
+    }
+    body.phones = issuePhoneList.value;
+  } else if (issueMode.value === "rooms") {
+    if (!issueBuildingId.value) {
+      issueError.value = "请选择楼栋";
+      return;
+    }
+    body.buildingId = issueBuildingId.value;
+    if (issueFloor.value != null) body.floor = Math.round(issueFloor.value);
+    if (issueRoomNoList.value.length) body.roomNos = issueRoomNoList.value;
+  } else {
+    if (!selectedUserIds.value.length) {
+      issueError.value = "请先勾选至少一名用户";
+      return;
+    }
+    body.userIds = selectedUserIds.value;
+  }
+  if (issueCountInput.value != null && issueCountInput.value >= 1) {
+    body.count = Math.round(issueCountInput.value);
+  }
+  issuing.value = true;
+  try {
+    const res = await parcel<{ issued: number; skipped?: number }>(
+      props.campus,
+      "coupons/" + encodeURIComponent(issueTarget.value.id) + "/issue",
+      {},
+      "POST",
+      body,
+    );
+    const issuedCount = res?.issued ?? 1;
+    const skippedCount = res?.skipped ?? 0;
+    ElMessage.success(
+      skippedCount > 0
+        ? `已定向发放 ${issuedCount} 张券（${skippedCount} 人已达限领已跳过）`
+        : `已定向发放 ${issuedCount} 张券`,
+    );
+    issueOpen.value = false;
+    await load();
+  } catch (e) {
+    issueError.value = messageOf(e);
+  } finally {
+    issuing.value = false;
+  }
 }
 
 function increaseStock(item: Coupon) {
@@ -100,9 +268,6 @@ async function submit() {
   try {
     if (increasingStock.value && target.value) {
       await parcel(props.campus, "coupons/" + encodeURIComponent(target.value.id) + "/stock", {}, "POST", { stock: form.stock });
-    } else if (target.value) {
-      if (!userId.value.trim()) throw new Error("请填写接收用户 ID");
-      await parcel(props.campus, "coupons/" + encodeURIComponent(target.value.id) + "/issue", {}, "POST", { userId: userId.value.trim() });
     } else {
       if (!form.name.trim()) throw new Error("请填写券名称");
       if (!form.amountYuan || form.amountYuan <= 0) throw new Error("请填写有效面值");
@@ -120,7 +285,7 @@ async function submit() {
       });
     }
     open.value = false;
-    ElMessage.success(increasingStock.value ? "已增加发放总量" : target.value ? "已定向发放" : "已创建跑腿优惠券");
+    ElMessage.success(increasingStock.value ? "已增加发放总量" : "已创建跑腿优惠券");
     await load();
   } catch (e) {
     formError.value = messageOf(e);
@@ -152,15 +317,24 @@ async function stop(item: Coupon) {
   }
 }
 
-watch(pageSize, () => (page.value = 1));
-watch([page, pageSize], load, { immediate: true });
-onMounted(async () => {
-  if (canParcel("GET", "config")) {
-    try {
-      config.value = await parcel<Config>(props.campus, "config");
-    } catch {}
-  }
+watch(issueMode, (mode) => {
+  issueError.value = "";
+  if (mode === "users" && issueOpen.value) void ensureIssueUsers();
 });
+watch(pageSize, () => (page.value = 1));
+watch(
+  () => props.campus,
+  () => {
+    issueUsersLoadedCampus.value = "";
+    issueUsers.value = [];
+    fallbackBuildings.value = [];
+    page.value = 1;
+    void loadConfig();
+    void load();
+  },
+  { immediate: true },
+);
+watch([page, pageSize], load);
 </script>
 <template>
   <section class="admin-filter-panel pc-toolbar" aria-label="跑腿优惠券操作">
@@ -217,18 +391,16 @@ onMounted(async () => {
     <AdminPagination v-if="!loading && !error && total" v-model:page="page" v-model:page-size="pageSize" :total="total" />
   </section>
 
+  <!-- 创建 / 增加总量弹窗 -->
   <ElDialog
     v-model="open"
-    :title="target ? (increasingStock ? '增加总量 · ' : '定向发放 · ') + target.name : '创建跑腿优惠券'"
+    :title="increasingStock && target ? '增加总量 · ' + target.name : '创建跑腿优惠券'"
     width="min(580px, 96vw)"
     :close-on-click-modal="false"
   >
     <ElForm label-position="top" :disabled="saving" @submit.prevent="submit">
       <ElFormItem v-if="increasingStock && target" :label="`调整后的发放总量（原 ${target.stock} 张）`">
         <ElInputNumber v-model="form.stock" :min="target.stock + 1" :step="10" :precision="0" style="width: 220px" />
-      </ElFormItem>
-      <ElFormItem v-else-if="target" label="接收用户 ID">
-        <ElInput v-model.trim="userId" placeholder="输入 C 端用户 ID" />
       </ElFormItem>
       <ElRow v-else :gutter="16">
         <ElCol :xs="24" :sm="12">
@@ -270,7 +442,7 @@ onMounted(async () => {
         type="info"
         show-icon
         :closable="false"
-        :title="`${increasingStock ? '本次新增券' : target ? '本次定向发放' : '本批券'}按全额使用估算：校区承担 ¥${fenToYuan(budget.campus)}，平台承担 ¥${fenToYuan(budget.platform)}`"
+        :title="`${increasingStock ? '本次新增券' : '本批券'}按全额使用估算：校区承担 ¥${fenToYuan(budget.campus)}，平台承担 ¥${fenToYuan(budget.platform)}`"
         style="margin-bottom: 12px"
       />
       <ElAlert v-if="formError" :title="formError" type="error" show-icon :closable="false" />
@@ -278,8 +450,183 @@ onMounted(async () => {
     <template #footer>
       <ElButton @click="open = false">取消</ElButton>
       <ElButton type="primary" :loading="saving" @click="submit">
-        {{ increasingStock ? "确认增加" : target ? "确认发放" : "创建优惠券" }}
+        {{ increasingStock ? "确认增加" : "创建优惠券" }}
       </ElButton>
+    </template>
+  </ElDialog>
+
+  <!-- 定向发放弹窗（对齐零食优惠券：按手机号 / 按寝室 / 按用户） -->
+  <ElDialog
+    v-model="issueOpen"
+    title="定向发放"
+    width="min(620px, calc(100vw - 32px))"
+    align-center
+    :close-on-click-modal="false"
+  >
+    <template v-if="issueTarget">
+      <div class="issue-head">
+        <p class="issue-coupon-name">{{ issueTarget.name }}</p>
+        <p class="issue-coupon-meta">
+          跑腿券 ¥{{ fenToYuan(issueTarget.amount) }}
+          · {{ issueTarget.minSpend > 0 ? `满 ¥${fenToYuan(issueTarget.minSpend)} 可用` : "无门槛" }}
+          · 剩余 {{ Math.max(0, issueTarget.stock - (issueTarget.issued ?? 0)) }} 张
+        </p>
+      </div>
+
+      <div class="issue-step">
+        <div class="issue-step-head">
+          <span class="issue-step-no">1</span>
+          <span class="issue-step-title">选择发放方式</span>
+        </div>
+        <ElSegmented
+          v-model="issueMode"
+          class="issue-modes"
+          :options="[
+            { label: '按手机号', value: 'phones' },
+            { label: '按寝室', value: 'rooms' },
+            { label: '按用户', value: 'users' },
+          ]"
+        />
+      </div>
+
+      <div class="issue-step">
+        <div class="issue-step-head">
+          <span class="issue-step-no">2</span>
+          <span class="issue-step-title">圈定目标</span>
+          <span
+            v-if="issueMode === 'phones'"
+            class="issue-chip"
+            :class="{ 'issue-chip--on': issuePhoneList.length > 0 }"
+          >
+            已识别 {{ issuePhoneList.length }} 个号码
+          </span>
+          <span
+            v-else-if="issueMode === 'users'"
+            class="issue-chip"
+            :class="{ 'issue-chip--on': selectedUserIds.length > 0 }"
+          >
+            已选 {{ selectedUserIds.length }} 人
+          </span>
+        </div>
+
+        <template v-if="issueMode === 'phones'">
+          <ElInput
+            v-model="issuePhones"
+            type="textarea"
+            :rows="5"
+            aria-label="手机号列表"
+            placeholder="每行一个或逗号分隔&#10;13800000001&#10;13800000002"
+          />
+        </template>
+
+        <template v-else-if="issueMode === 'rooms'">
+          <div class="issue-room-row">
+            <ElSelect v-model="issueBuildingId" clearable filterable placeholder="选择楼栋">
+              <ElOption v-for="b in buildings" :key="b.id" :label="b.name" :value="b.id" />
+            </ElSelect>
+            <ElInputNumber
+              v-model="issueFloor"
+              :min="1"
+              :precision="0"
+              aria-label="楼层（选填）"
+              placeholder="楼层（选填，如 6）"
+            />
+          </div>
+          <ElInput
+            v-model="issueRoomNos"
+            type="textarea"
+            :rows="2"
+            aria-label="寝室号（选填）"
+            placeholder="寝室号（选填，收窄范围）&#10;612, 613&#10;701"
+          />
+        </template>
+
+        <template v-else>
+          <ElInput
+            v-model="issueUserSearch"
+            clearable
+            aria-label="搜索用户"
+            placeholder="搜索昵称 / 手机号"
+          />
+          <p v-if="issueUsersLoading" class="issue-empty">正在加载用户列表…</p>
+          <template v-else>
+            <div v-if="issueUserFiltered.length" class="issue-user-list">
+              <ElCheckbox
+                v-for="user in issueUserFiltered"
+                :key="user.id"
+                v-model="issueChecked[user.id]"
+              >
+                <span class="issue-user-name">{{ user.nickname || user.id }}</span>
+                <span class="issue-user-sub">{{ user.phone || user.phoneMasked || user.id }}</span>
+              </ElCheckbox>
+            </div>
+            <p v-else class="issue-empty">
+              {{ issueUserSearch ? "没有匹配的用户，换个关键词试试。" : "暂无可选用户。" }}
+            </p>
+          </template>
+        </template>
+      </div>
+
+      <div class="issue-step">
+        <div class="issue-step-head">
+          <span class="issue-step-no">3</span>
+          <span class="issue-step-title">发放张数（每人）</span>
+        </div>
+        <div class="issue-count-row">
+          <ElInputNumber
+            v-model="issueCountInput"
+            :min="1"
+            :max="issueTarget.perUser"
+            :precision="0"
+            aria-label="发放张数（每人）"
+            placeholder="默认 1"
+          />
+          <span class="issue-unit">张 / 每人（限领 {{ issueTarget.perUser }} 张）</span>
+        </div>
+      </div>
+
+      <ElAlert
+        v-if="issueBudget"
+        type="info"
+        show-icon
+        :closable="false"
+        :title="
+          issueBudget.count > 0
+            ? `按全额使用估算（${issueBudget.count} 张）：校区承担 ¥${fenToYuan(issueBudget.campus)}，平台承担 ¥${fenToYuan(issueBudget.platform)}`
+            : `每张券按全额使用估算：校区承担 ¥${fenToYuan(issueBudget.unitCampus)}，平台承担 ¥${fenToYuan(issueBudget.unitPlatform)}`
+        "
+        style="margin-top: 8px"
+      />
+      <p v-if="issueError" class="issue-error">{{ issueError }}</p>
+    </template>
+
+    <template #footer>
+      <div class="issue-footer">
+        <p v-if="issueReady" class="issue-summary">
+          <template v-if="issueMode === 'phones'">
+            将向 {{ issuePhoneList.length }} 个号码 × {{ issueCountInput ?? 1 }} 张发放
+          </template>
+          <template v-else-if="issueMode === 'rooms'">
+            将按楼栋 / 寝室地址匹配 × {{ issueCountInput ?? 1 }} 张发放
+          </template>
+          <template v-else>
+            将向 {{ selectedUserIds.length }} 人 × {{ issueCountInput ?? 1 }} 张发放
+          </template>
+        </p>
+        <p v-else class="issue-summary issue-summary--muted">请先完成上方「圈定目标」</p>
+        <span class="issue-footer-actions">
+          <ElButton :disabled="issuing" @click="issueOpen = false">取消</ElButton>
+          <ElButton
+            v-if="canParcel('POST', 'coupons/:id/issue')"
+            type="primary"
+            :loading="issuing"
+            :disabled="!issueReady"
+            @click="confirmIssue"
+          >
+            确认发放
+          </ElButton>
+        </span>
+      </div>
     </template>
   </ElDialog>
 </template>
@@ -303,5 +650,164 @@ onMounted(async () => {
   margin-top: 2px;
   font-size: 12px;
   color: var(--muted, #64748b);
+}
+.issue-head {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+.issue-coupon-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.issue-coupon-meta {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted, #64748b);
+}
+.issue-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+}
+.issue-step + .issue-step {
+  border-top: 1px dashed var(--line, #e5e7eb);
+}
+.issue-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.issue-step-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  border-radius: 50%;
+  background: var(--green, #159c55);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.issue-step-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.issue-chip {
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #f0f4f1;
+  color: var(--muted, #64748b);
+  font-size: 12px;
+}
+.issue-chip--on {
+  background: rgba(21, 156, 85, 0.12);
+  color: var(--green, #159c55);
+  font-weight: 600;
+}
+.issue-modes {
+  width: 100%;
+}
+.issue-modes :deep(.el-segmented__item) {
+  flex: 1;
+}
+.issue-room-row,
+.issue-count-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.issue-room-row :deep(.el-select) {
+  flex: 1 1 auto;
+}
+.issue-room-row :deep(.el-input-number),
+.issue-count-row :deep(.el-input-number) {
+  flex: 0 0 160px;
+  width: 160px;
+}
+.issue-unit {
+  color: var(--muted, #64748b);
+  font-size: 12px;
+}
+.issue-user-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  max-height: 240px;
+  margin-top: 6px;
+  padding: 6px;
+  overflow: auto;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 10px;
+  background: #fbfdfb;
+}
+.issue-user-list :deep(.el-checkbox) {
+  display: flex;
+  align-items: center;
+  height: auto;
+  margin-right: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.issue-user-list :deep(.el-checkbox__label) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+.issue-user-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.issue-user-sub {
+  flex: 0 0 auto;
+  color: var(--muted, #64748b);
+  font-size: 12px;
+}
+.issue-empty {
+  margin: 6px 0 0;
+  padding: 18px 0;
+  text-align: center;
+  color: var(--muted, #64748b);
+  font-size: 12px;
+}
+.issue-error {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border-left: 3px solid var(--el-color-danger, #f56c6c);
+  background: rgba(245, 108, 108, 0.08);
+  color: var(--el-color-danger, #f56c6c);
+  font-size: 12px;
+}
+.issue-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.issue-summary {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text, #1f2937);
+}
+.issue-summary--muted {
+  color: var(--muted, #64748b);
+}
+.issue-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 </style>
