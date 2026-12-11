@@ -9,6 +9,7 @@
     "type-check": "vue-tsc --noEmit",
     "test:admin-foundation": "node --test scripts/test-admin-page-foundation.mjs",
     "test:rbac-session": "node --test scripts/test-rbac-session.mjs",
+    "test:invariants": "node --test scripts/test-prose-invariants.mjs",
     "dev:test": "VITE_API_PROXY_TARGET=https://admin-test.buchuqin.com vite",
     "dev:prod": "VITE_API_PROXY_TARGET=https://admin.buchuqin.com vite"
   },

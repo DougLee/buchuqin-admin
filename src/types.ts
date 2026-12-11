@@ -1666,6 +1666,8 @@ export interface NightConfigRow {
   nightAcceptTimeout: number | null;
   /** 夜间配送费（分）；null=回落白天口径 */
   nightDeliveryFee: number | null;
+  /** 新建楼栋采用的夜宵起送价（分）。 */
+  nightDeliveryThreshold: number;
   /** 楼长押金档位（分，IKWLHZ，默认 50000=500 元） */
   nightDeposit: number;
   closeStart?: string | null;

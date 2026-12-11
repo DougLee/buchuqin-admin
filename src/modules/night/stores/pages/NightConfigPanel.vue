@@ -29,6 +29,7 @@ const form = reactive({
   /** 元；null = 回落白天口径 */
   deliveryFeeMode: "custom" as "custom" | "default" | "free",
   deliveryFee: 2,
+  deliveryThreshold: 0,
   /** IKWLHZ 楼长押金档位（元，默认 500）；缴纳按此档递增 */
   depositTier: 500,
 });
@@ -53,6 +54,7 @@ async function load() {
     form.end = cfg.nightEndAt ?? "02:00";
     form.payTimeout = cfg.nightPayTimeout ?? 15;
     form.acceptTimeout = cfg.nightAcceptTimeout ?? 60;
+    form.deliveryThreshold = Number(fenToYuan(cfg.nightDeliveryThreshold ?? 0));
     if (cfg.nightDeliveryFee === null || cfg.nightDeliveryFee === undefined) {
       form.deliveryFeeMode = "default";
     } else if (cfg.nightDeliveryFee === 0) {
@@ -79,6 +81,11 @@ async function save(confirm = false, targetCampus = effectiveCampusId.value) {
     notify("夜宵开始与结束时刻不能相同", "error");
     return;
   }
+  const threshold = yuanToFen(form.deliveryThreshold);
+  if (form.deliveryThreshold == null || !Number.isInteger(threshold) || threshold < 0 || threshold > 2147483647) {
+    notify("请输入有效的夜宵起送价", "error");
+    return;
+  }
   saving.value = true;
   try {
     await api.saveNightConfig({
@@ -88,6 +95,7 @@ async function save(confirm = false, targetCampus = effectiveCampusId.value) {
       nightEndAt: form.end,
       nightPayTimeout: form.payTimeout,
       nightAcceptTimeout: form.acceptTimeout,
+      nightDeliveryThreshold: threshold,
       nightDeliveryFee:
         form.deliveryFeeMode === "custom"
           ? yuanToFen(form.deliveryFee)
@@ -174,6 +182,12 @@ async function save(confirm = false, targetCampus = effectiveCampusId.value) {
           <ElCol v-if="form.deliveryFeeMode === 'custom'" :xs="24" :sm="12">
             <ElFormItem label="夜间配送费（元）">
               <ElInputNumber v-model="form.deliveryFee" :min="0.01" :max="50" :precision="2" />
+            </ElFormItem>
+          </ElCol>
+          <ElCol :xs="24" :sm="12">
+            <ElFormItem label="新建楼栋默认夜宵起送价（元）">
+              <ElInputNumber v-model="form.deliveryThreshold" :min="0" :max="21474836.47" :precision="2" :step="1" />
+              <span class="form-hint">0 元表示无门槛。新建楼栋采用此金额，楼长可在本楼夜宵店单独调整。</span>
             </ElFormItem>
           </ElCol>
           <ElCol :xs="24" :sm="12">
