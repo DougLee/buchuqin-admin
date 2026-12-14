@@ -107,6 +107,9 @@ export interface ParcelOrder {
   contactPhone?: string;
   pickupCode?: string;
   pickupFields?: Array<{ key: string; label: string; value: string }>;
+  packages?: Array<{ code: string; size: Size; fee: number }>;
+  packageCount?: number;
+  pickupPhotos?: Array<{ kind: string; photoId: string; packageIndex?: number; label?: string }>;
   receiptCode?: string;
   pickupName?: string;
   pickupPhone?: string;

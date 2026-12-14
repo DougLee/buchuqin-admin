@@ -29,6 +29,8 @@ const eventName: Record<string, string> = {
   cancel: "取消订单",
   release: "跑腿员退回大厅",
   "pickup-timeout-release": "取件超时自动退回大厅",
+  "buyer-timeout-release": "超时未取件买家强制退回大厅",
+  "auto-assign": "大厅超时自动派给专职跑腿员",
   "pickup-overdue": "取件超时提醒",
   "auto-confirm": "满24小时自动确认收货",
   "admin-confirm": "运营核实收货",
@@ -61,9 +63,14 @@ const photos = computed(() => {
   const all = new Map<string, string>();
   if (!d) return all;
   if (d.pickupScreenshot) all.set(d.pickupScreenshot, "取件短信");
-  if (d.pickupPhoto) all.set(d.pickupPhoto, "取件");
+  for (const p of d.pickupPhotos || []) {
+    all.set(p.photoId, p.label || (p.kind === "overview" ? "包裹全景图" : "快递面单"));
+  }
+  if (d.pickupPhoto && !all.has(d.pickupPhoto)) all.set(d.pickupPhoto, "取件");
   if (d.deliveryPhoto) all.set(d.deliveryPhoto, "交付");
-  for (const img of d.photos || []) all.set(img.id, stageName[img.stage] || img.stage);
+  for (const img of d.photos || []) {
+    if (!all.has(img.id)) all.set(img.id, stageName[img.stage] || img.stage);
+  }
   return all;
 });
 
@@ -109,7 +116,22 @@ const fields = computed(() => {
     ["异常", o.issueStatus === "open" ? o.issueReason || "待核实" : o.issueStatus === "resolved" ? "已处理" : "—"],
     ["站点", o.stationName || o.stationId],
     ["配送至", drop],
-    ["配送方式", `${sizeName[o.size]} · ${modeName[o.mode]}`],
+    [
+      "配送方式",
+      o.packages && o.packages.length > 1
+        ? `共 ${o.packages.length} 件 · ${modeName[o.mode]}`
+        : `${sizeName[o.size]} · ${modeName[o.mode]}`,
+    ],
+    ...(o.packages && o.packages.length > 1
+      ? [
+          [
+            "包裹明细",
+            o.packages
+              .map((p, i) => `#${i + 1} ${sizeName[p.size]}（¥${fenToYuan(p.fee)}）${p.code ? " " + p.code : ""}`)
+              .join("；"),
+          ] as [string, string],
+        ]
+      : []),
     ["下单用户", o.buyerName || o.buyerId],
     ["当前接单人", o.runnerName || o.runnerId],
     ["当前保管人", o.custodianName || o.custodianId],
