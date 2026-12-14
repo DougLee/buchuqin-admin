@@ -118,6 +118,7 @@ watch([status, issue, search, page, pageSize], load, { immediate: true });
         <template #default="{ row }">
           <div class="po-route">{{ row.stationName || row.stationId }} → {{ row.buildingName || row.buildingId }}</div>
           <div class="po-tags">
+            <ElTag v-if="(asOrder(row).packageCount ?? 1) > 1" size="small" type="success" effect="light">共 {{ asOrder(row).packageCount }} 件</ElTag>
             <ElTag size="small" effect="plain">{{ sizeName[asOrder(row).size] }}</ElTag>
             <ElTag size="small" :type="asOrder(row).mode === 'room' ? 'warning' : 'info'" effect="plain">{{ modeName[asOrder(row).mode] }}</ElTag>
           </div>
