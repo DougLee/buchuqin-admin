@@ -132,7 +132,22 @@ export interface Coupon {
   endsAt: string;
   public: boolean;
   issued?: number;
+  used?: number;
   active?: boolean;
+}
+export interface ParcelCouponRecord {
+  id: string;
+  couponId: string;
+  couponName: string;
+  amount: number;
+  minSpend: number;
+  userId: string;
+  userNickname: string;
+  userPhone: string;
+  status: string;
+  claimedAt: string;
+  orderNo: string | null;
+  usedAt: string | null;
 }
 export interface Bill {
   id: string;

@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
+import * as XLSX from "xlsx";
 import { api, fetchAllPages } from "../../api";
 import type { AdminUser } from "../../types";
 import { fmtDateTime } from "../../utils/datetime";
 import { fenToYuan, yuanToFen } from "../../utils/money";
 import AdminPagination from "../../shared/ui/AdminPagination.vue";
 import { canParcel, messageOf, parcel } from "./api";
-import type { Config, Coupon, Page } from "./api";
+import type { Config, Coupon, Page, ParcelCouponRecord } from "./api";
 
 const props = defineProps<{ campus: string }>();
+const allCoupons = ref<Coupon[]>([]);
 const rows = ref<Coupon[]>([]);
 const total = ref(0);
 const page = ref(1);
@@ -24,6 +26,120 @@ const target = ref<Coupon>();
 const config = ref<Config>();
 const fallbackBuildings = ref<{ id: string; name: string }[]>([]);
 const asCoupon = (row: unknown) => row as Coupon;
+
+// 领取记录弹窗（对齐白天店 CouponPage：筛选 + 分页 + Excel 导出）
+const recordsOpen = ref(false);
+const recordsLoading = ref(false);
+const recordsExporting = ref(false);
+const recordRows = ref<ParcelCouponRecord[]>([]);
+const recPage = ref(1);
+const recPageSize = ref(20);
+const recTotal = ref(0);
+const recCouponId = ref("");
+const recStatus = ref("");
+const recKeyword = ref("");
+const recStart = ref("");
+const recEnd = ref("");
+
+function openRecords(couponId = "") {
+  recCouponId.value = couponId;
+  recPage.value = 1;
+  recordsOpen.value = true;
+  void loadRecords();
+}
+function recordParams(p: number, ps: number) {
+  const params: Record<string, string | number> = { view: "records", page: p, pageSize: ps };
+  if (recCouponId.value) params.couponId = recCouponId.value;
+  if (recStatus.value) params.status = recStatus.value;
+  if (recKeyword.value.trim()) params.keyword = recKeyword.value.trim();
+  if (recStart.value) params.start = recStart.value;
+  if (recEnd.value) params.end = recEnd.value;
+  return params;
+}
+async function loadRecords() {
+  if (!props.campus) return;
+  recordsLoading.value = true;
+  try {
+    const res = await parcel<{ items: ParcelCouponRecord[]; total: number }>(
+      props.campus,
+      "coupons",
+      recordParams(recPage.value, recPageSize.value),
+    );
+    recordRows.value = res.items ?? [];
+    recTotal.value = res.total ?? 0;
+  } catch (e) {
+    ElMessage.error(messageOf(e));
+  } finally {
+    recordsLoading.value = false;
+  }
+}
+function queryRecords() {
+  recPage.value = 1;
+  void loadRecords();
+}
+function resetRecords() {
+  recCouponId.value = "";
+  recStatus.value = "";
+  recKeyword.value = "";
+  recStart.value = "";
+  recEnd.value = "";
+  queryRecords();
+}
+function recordStatusText(value?: string) {
+  if (value === "used") return "已核销";
+  if (value === "locked") return "支付锁定";
+  if (value === "expired") return "已过期";
+  if (value === "claimed" || value === "available") return "未使用";
+  return value || "—";
+}
+function recordStatusTag(value?: string) {
+  if (value === "used") return "success";
+  if (value === "locked") return "warning";
+  if (value === "expired") return "danger";
+  return "info";
+}
+async function exportRecords() {
+  if (!props.campus || recordsExporting.value) return;
+  recordsExporting.value = true;
+  try {
+    const all: ParcelCouponRecord[] = [];
+    for (let p = 1; p <= 100; p++) {
+      const res = await parcel<{ items: ParcelCouponRecord[]; total: number }>(
+        props.campus,
+        "coupons",
+        recordParams(p, 100),
+      );
+      const batch = res.items ?? [];
+      all.push(...batch);
+      if (batch.length < 100 || all.length >= (res.total ?? 0)) break;
+    }
+    if (!all.length) {
+      ElMessage.warning("当前筛选暂无记录可导出");
+      return;
+    }
+    const header = ["用户昵称", "手机号", "券名", "面值(元)", "状态", "领取时间", "核销订单号", "核销时间"];
+    const body = all.map((r) => [
+      r.userNickname,
+      r.userPhone || "",
+      r.couponName,
+      fenToYuan(r.amount),
+      recordStatusText(r.status),
+      fmtDateTime(r.claimedAt),
+      r.orderNo ?? "",
+      r.usedAt ? fmtDateTime(r.usedAt) : "",
+    ]);
+    const sheet = XLSX.utils.aoa_to_sheet([header, ...body]);
+    sheet["!cols"] = header.map(() => ({ wch: 18 }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, "跑腿券领取记录");
+    XLSX.writeFile(book, `跑腿优惠券领取记录-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    ElMessage.success(`已导出 ${all.length} 条领取记录`);
+  } catch (e) {
+    ElMessage.error(messageOf(e));
+  } finally {
+    recordsExporting.value = false;
+  }
+}
 
 // 定向发放弹窗（对齐零食优惠券：按手机号 / 按寝室 / 按用户）
 const issueOpen = ref(false);
@@ -144,6 +260,7 @@ async function load() {
     const result = await parcel<Page<Coupon> | Coupon[]>(props.campus, "coupons", { page: page.value, pageSize: pageSize.value });
     if (id === seq) {
       const all = Array.isArray(result) ? result : result.list;
+      allCoupons.value = all;
       total.value = Array.isArray(result) ? result.length : result.total;
       const offset = (page.value - 1) * pageSize.value;
       rows.value = all.length === total.value ? all.slice(offset, offset + pageSize.value) : all;
@@ -321,6 +438,9 @@ watch(issueMode, (mode) => {
   issueError.value = "";
   if (mode === "users" && issueOpen.value) void ensureIssueUsers();
 });
+watch([recPage, recPageSize], () => {
+  if (recordsOpen.value) void loadRecords();
+});
 watch(pageSize, () => (page.value = 1));
 watch(
   () => props.campus,
@@ -328,6 +448,7 @@ watch(
     issueUsersLoadedCampus.value = "";
     issueUsers.value = [];
     fallbackBuildings.value = [];
+    recordsOpen.value = false;
     page.value = 1;
     void loadConfig();
     void load();
@@ -339,6 +460,7 @@ watch([page, pageSize], load);
 <template>
   <section class="admin-filter-panel pc-toolbar" aria-label="跑腿优惠券操作">
     <ElButton v-if="canParcel('POST', 'coupons')" type="primary" @click="create">创建跑腿券</ElButton>
+    <ElButton @click="openRecords()">领取记录</ElButton>
     <ElButton :loading="loading" @click="load">刷新</ElButton>
   </section>
 
@@ -363,6 +485,11 @@ watch([page, pageSize], load);
       </ElTableColumn>
       <ElTableColumn label="已领 / 总量" width="120">
         <template #default="{ row }">{{ row.issued ?? 0 }} / {{ row.stock }}</template>
+      </ElTableColumn>
+      <ElTableColumn label="已核销" width="90">
+        <template #default="{ row }">
+          <ElButton link type="primary" @click="openRecords(row.id)">{{ row.used ?? 0 }}</ElButton>
+        </template>
       </ElTableColumn>
       <ElTableColumn label="每人限领" width="100">
         <template #default="{ row }">{{ row.perUser }} 张</template>
@@ -627,6 +754,97 @@ watch([page, pageSize], load);
           </ElButton>
         </span>
       </div>
+    </template>
+  </ElDialog>
+
+  <!-- 领取记录弹窗（对齐白天店优惠券：筛选 + 分页 + Excel 导出） -->
+  <ElDialog
+    v-model="recordsOpen"
+    title="跑腿券领取与核销记录"
+    width="min(1080px, calc(100vw - 32px))"
+    align-center
+    :close-on-click-modal="false"
+  >
+    <section class="record-filters" aria-label="领取记录筛选">
+      <ElForm label-position="top">
+        <ElRow :gutter="12">
+          <ElCol :xs="24" :sm="12" :lg="8">
+            <ElFormItem label="优惠券">
+              <ElSelect v-model="recCouponId" clearable filterable placeholder="全部优惠券" style="width: 100%">
+                <ElOption v-for="c in allCoupons" :key="c.id" :label="c.name" :value="c.id" />
+              </ElSelect>
+            </ElFormItem>
+          </ElCol>
+          <ElCol :xs="24" :sm="12" :lg="8">
+            <ElFormItem label="状态">
+              <ElSelect v-model="recStatus" clearable placeholder="全部状态" style="width: 100%">
+                <ElOption label="未使用" value="claimed" />
+                <ElOption label="支付锁定" value="locked" />
+                <ElOption label="已核销" value="used" />
+                <ElOption label="已过期" value="expired" />
+              </ElSelect>
+            </ElFormItem>
+          </ElCol>
+          <ElCol :xs="24" :sm="12" :lg="8">
+            <ElFormItem label="关键词">
+              <ElInput v-model="recKeyword" clearable placeholder="昵称 / 手机号 / 订单号" @keyup.enter="queryRecords" />
+            </ElFormItem>
+          </ElCol>
+          <ElCol :xs="24" :sm="12" :lg="8">
+            <ElFormItem label="领取开始日期">
+              <ElDatePicker v-model="recStart" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+            </ElFormItem>
+          </ElCol>
+          <ElCol :xs="24" :sm="12" :lg="8">
+            <ElFormItem label="领取结束日期">
+              <ElDatePicker v-model="recEnd" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+            </ElFormItem>
+          </ElCol>
+          <ElCol :xs="24" :sm="12" :lg="8">
+            <ElFormItem label=" ">
+              <ElButton type="primary" :loading="recordsLoading" @click="queryRecords">查询</ElButton>
+              <ElButton @click="resetRecords">重置</ElButton>
+            </ElFormItem>
+          </ElCol>
+        </ElRow>
+      </ElForm>
+    </section>
+
+    <ElTable v-loading="recordsLoading" :data="recordRows" row-key="id" empty-text="当前筛选暂无领取记录">
+      <ElTableColumn prop="userNickname" label="用户昵称" min-width="130" />
+      <ElTableColumn label="手机号" min-width="125">
+        <template #default="{ row }">{{ row.userPhone || "—" }}</template>
+      </ElTableColumn>
+      <ElTableColumn prop="couponName" label="券名" min-width="150" />
+      <ElTableColumn label="面值" width="90">
+        <template #default="{ row }">¥{{ fenToYuan(row.amount) }}</template>
+      </ElTableColumn>
+      <ElTableColumn label="状态" width="100">
+        <template #default="{ row }">
+          <ElTag size="small" :type="recordStatusTag(row.status)">{{ recordStatusText(row.status) }}</ElTag>
+        </template>
+      </ElTableColumn>
+      <ElTableColumn label="领取时间" min-width="150">
+        <template #default="{ row }">{{ fmtDateTime(row.claimedAt) }}</template>
+      </ElTableColumn>
+      <ElTableColumn label="核销订单号" min-width="180">
+        <template #default="{ row }">{{ row.orderNo || "—" }}</template>
+      </ElTableColumn>
+      <ElTableColumn label="核销时间" min-width="150">
+        <template #default="{ row }">{{ row.usedAt ? fmtDateTime(row.usedAt) : "—" }}</template>
+      </ElTableColumn>
+    </ElTable>
+
+    <AdminPagination
+      v-model:page="recPage"
+      v-model:page-size="recPageSize"
+      :total="recTotal"
+      :page-sizes="[10, 20, 50, 100]"
+    />
+
+    <template #footer>
+      <ElButton :loading="recordsExporting" @click="exportRecords">导出 Excel</ElButton>
+      <ElButton @click="recordsOpen = false">关闭</ElButton>
     </template>
   </ElDialog>
 </template>
