@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { fenToYuan, yuanToFen } from "../../utils/money";
 import { canParcel, messageOf, modeName, modes, parcel, sizeName, sizes } from "./api";
-import type { Config, Mode, PickupField, Settings, Size, Station } from "./api";
+import type { Config, DedicatedRunner, Mode, PickupField, Settings, Size, Station } from "./api";
 
 const DEFAULT_PRICES: Record<Size, Record<Mode, number>> = {
   small: { downstairs: 200, room: 300 },
@@ -42,9 +42,32 @@ async function load() {
   error.value = "";
   try {
     const data = await parcel<Config>(props.campus, "config");
-    const s: Settings = Object.assign({ open: true, acceptMinutes: 60, limit: 5, stations: [], prices: {} }, data.settings);
+    const s: Settings = Object.assign(
+      {
+        open: true,
+        acceptMinutes: 60,
+        buyerInterventionMinutes: 30,
+        autoAssignMinutes: 0,
+        dedicatedRunners: [],
+        limit: 5,
+        stations: [],
+        prices: {},
+      },
+      data.settings,
+    );
     s.open = s.open !== false;
     s.acceptMinutes = s.acceptMinutes ?? 60;
+    s.buyerInterventionMinutes = s.buyerInterventionMinutes ?? 30;
+    s.autoAssignMinutes = s.autoAssignMinutes ?? 0;
+    s.dedicatedRunners = Array.isArray(s.dedicatedRunners)
+      ? s.dedicatedRunners.map((r) => ({
+          userId: r.userId || "",
+          phone: r.phone || "",
+          name: r.name || "",
+          enabled: r.enabled !== false,
+          buildingIds: Array.isArray(r.buildingIds) ? [...r.buildingIds] : [],
+        }))
+      : [];
     s.limit = s.limit ?? 5;
     s.stations = (s.stations || []).map((st) => ({
       ...st,
@@ -66,6 +89,17 @@ async function load() {
 const addStation = () => settings.value?.stations.push({ id: crypto.randomUUID(), name: "", enabled: true, fields: defaultFields() });
 const removeStation = (index: number) => settings.value?.stations.splice(index, 1);
 const asStation = (row: unknown) => row as Station;
+const addDedicatedRunner = () => {
+  if (!settings.value) return;
+  (settings.value.dedicatedRunners ||= []).push({ userId: "", phone: "", name: "", enabled: true, buildingIds: [] });
+};
+const removeDedicatedRunner = (index: number) => settings.value?.dedicatedRunners?.splice(index, 1);
+const asRunner = (row: unknown) => row as DedicatedRunner;
+const onRunnerPhoneEdit = (row: DedicatedRunner) => {
+  // 手机号改动时清空旧 userId，保存时由后端按新手机号重新解析本校区用户
+  row.userId = "";
+  row.name = "";
+};
 
 /* ---------- 取件凭证字段配置弹窗（语义预设 + 自定义扩展） ---------- */
 interface PresetDraft {
@@ -142,13 +176,38 @@ async function save() {
     const validFields = (st.fields || []).filter((f) => f.label.trim());
     if (!validFields.length) { ElMessage.error(`站点「${st.name}」至少需要 1 个有效取件凭证字段`); return; }
   }
+  const acceptMins = Math.max(5, Math.min(1440, Math.round(Number(s.acceptMinutes ?? 60))));
+  const buyerInterventionMins = Math.max(5, Math.min(1440, Math.round(Number(s.buyerInterventionMinutes ?? 30))));
+  const autoAssignMins = Math.max(0, Math.min(1440, Math.round(Number(s.autoAssignMinutes ?? 0))));
+  if (autoAssignMins > 0 && autoAssignMins >= acceptMins) {
+    ElMessage.error("专职自动接单超时时间必须小于「无人接单自动关闭」时间");
+    return;
+  }
+  const runners = (s.dedicatedRunners || [])
+    .map((r) => ({
+      userId: (r.userId || "").trim(),
+      phone: (r.phone || "").trim(),
+      name: (r.name || "").trim(),
+      enabled: r.enabled !== false,
+      buildingIds: Array.isArray(r.buildingIds) ? r.buildingIds : [],
+    }))
+    .filter((r) => !!r.userId || !!r.phone);
+  for (const r of runners) {
+    if (!r.userId && !/^1\d{10}$/.test(r.phone)) {
+      ElMessage.error(`专职跑腿员手机号「${r.phone}」格式不正确`);
+      return;
+    }
+  }
   saving.value = true;
   try {
     await parcel(props.campus, "config", {}, "PUT", {
       settings: {
         ...s,
         open: s.open !== false,
-        acceptMinutes: Math.max(5, Math.min(1440, Math.round(Number(s.acceptMinutes ?? 60)))),
+        acceptMinutes: acceptMins,
+        buyerInterventionMinutes: buyerInterventionMins,
+        autoAssignMinutes: autoAssignMins,
+        dedicatedRunners: runners,
         limit: Math.max(1, Math.round(Number(s.limit ?? 5))),
         stations: s.stations.map((st) => ({
           ...st,
@@ -173,7 +232,7 @@ async function save() {
   }
 }
 
-onMounted(load);
+watch(() => props.campus, load, { immediate: true });
 </script>
 <template>
   <section v-loading="loading" class="cc-panel">
@@ -187,25 +246,83 @@ onMounted(load);
           <span class="ps-hint">校区开通开关与分成比例请前往「组织管理 → 校区管理」配置。</span>
         </div>
         <ElRow :gutter="20">
-          <ElCol :xs="24" :sm="12" :lg="8">
+          <ElCol :xs="24" :sm="12" :lg="6">
             <ElFormItem label="跑腿服务营业状态">
               <ElSwitch v-model="settings.open" active-text="营业中" inactive-text="已打烊" />
               <div class="ps-hint">开启即可接单，关闭即打烊。</div>
             </ElFormItem>
           </ElCol>
-          <ElCol :xs="24" :sm="12" :lg="8">
+          <ElCol :xs="24" :sm="12" :lg="6">
             <ElFormItem label="单人同时配送上限（单）">
               <ElInputNumber v-model="settings.limit" :min="1" :max="50" :step="1" :precision="0" style="width: 180px" />
               <div class="ps-hint">默认 5 单；进行中订单达上限后不可继续抢单。</div>
             </ElFormItem>
           </ElCol>
-          <ElCol :xs="24" :sm="12" :lg="8">
+          <ElCol :xs="24" :sm="12" :lg="6">
             <ElFormItem label="无人接单自动关闭（分钟）">
               <ElInputNumber v-model="settings.acceptMinutes" :min="5" :max="1440" :step="5" :precision="0" style="width: 180px" />
               <div class="ps-hint">默认 60 分钟；超时无人接单将自动关闭并原路全额退款。</div>
             </ElFormItem>
           </ElCol>
+          <ElCol :xs="24" :sm="12" :lg="6">
+            <ElFormItem label="接单未取件用户可介入（分钟）">
+              <ElInputNumber v-model="settings.buyerInterventionMinutes" :min="5" :max="1440" :step="5" :precision="0" style="width: 180px" />
+              <div class="ps-hint">默认 30 分钟；接单后超该时长仍未拍照取件，下单人可取消或强制退回大厅。</div>
+            </ElFormItem>
+          </ElCol>
         </ElRow>
+      </div>
+
+      <ElDivider />
+      <div class="ps-section">
+        <div class="ps-section__head">
+          <div>
+            <h3>专职跑腿员兜底派单</h3>
+            <span class="ps-hint">订单先发到大厅供同学抢单，超过设定时间无人接单时自动派给启用的专职跑腿员（支持送到楼下与送到寝室，多专职按在手单量最少自动轮询）。</span>
+          </div>
+          <ElButton v-if="canEditCampus" size="small" type="primary" plain @click="addDedicatedRunner">添加专职人员</ElButton>
+        </div>
+        <ElFormItem label="大厅超时自动派单时间（分钟，0 为关闭）" style="max-width: 360px">
+          <ElInputNumber v-model="settings.autoAssignMinutes" :min="0" :max="1439" :step="5" :precision="0" style="width: 180px" />
+          <div class="ps-hint">例如填 15：订单在大厅满 15 分钟无人抢单将自动指派给专职人员（须小于上方无人接单自动关闭时间）。</div>
+        </ElFormItem>
+        <ElTable :data="settings.dedicatedRunners || []" border empty-text="暂未配置校区专职跑腿员">
+          <ElTableColumn label="专职账号手机号" min-width="220">
+            <template #default="{ row }">
+              <div class="ps-runner-cell">
+                <ElInput
+                  v-model.trim="asRunner(row).phone"
+                  maxlength="20"
+                  placeholder="输入该人员小程序绑定手机号"
+                  @input="onRunnerPhoneEdit(asRunner(row))"
+                />
+                <ElTag v-if="asRunner(row).name" size="small" type="success" effect="light">{{ asRunner(row).name }}</ElTag>
+              </div>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn label="启用" width="84" align="center">
+            <template #default="{ row }"><ElSwitch v-model="asRunner(row).enabled" /></template>
+          </ElTableColumn>
+          <ElTableColumn label="送到寝室可接楼栋（留空=全校楼栋）" min-width="280">
+            <template #default="{ row }">
+              <ElSelect
+                v-model="asRunner(row).buildingIds"
+                multiple
+                collapse-tags
+                collapse-tags-tooltip
+                clearable
+                filterable
+                placeholder="全校楼栋均可接（含送楼下与送寝室）"
+                style="width: 100%"
+              >
+                <ElOption v-for="b in config.buildings" :key="b.id" :label="b.name" :value="b.id" />
+              </ElSelect>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn label="操作" width="84" align="center">
+            <template #default="{ $index }"><ElButton link type="danger" @click="removeDedicatedRunner($index)">删除</ElButton></template>
+          </ElTableColumn>
+        </ElTable>
       </div>
 
       <ElDivider />
@@ -339,6 +456,11 @@ onMounted(load);
 .ps-field-summary {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ps-runner-cell {
+  display: flex;
   align-items: center;
   gap: 8px;
 }

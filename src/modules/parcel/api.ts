@@ -35,10 +35,20 @@ export interface Station {
   needPhone?: boolean;
   fields?: PickupField[];
 }
+export interface DedicatedRunner {
+  userId?: string;
+  phone?: string;
+  name?: string;
+  enabled?: boolean;
+  buildingIds?: string[];
+}
 export interface Settings {
   open?: boolean;
   acceptMinutes?: number;
   pickupMinutes?: number;
+  buyerInterventionMinutes?: number;
+  autoAssignMinutes?: number;
+  dedicatedRunners?: DedicatedRunner[];
   limit?: number;
   stations: Station[];
   prices: Partial<Record<Size, Partial<Record<Mode, number>>>>;
