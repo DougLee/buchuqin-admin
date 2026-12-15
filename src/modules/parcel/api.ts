@@ -127,6 +127,7 @@ export interface ParcelOrder {
   pickupPhoto?: string;
   deliveryPhoto?: string;
   pickupScreenshot?: string;
+  pickupScreenshots?: string[];
   events?: Event[];
   trades?: { id: string; kind: string; amount: number; status: string; transactionId?: string | null; createdAt?: string }[];
   refunds?: { id: string; tradeId: string; amount: number; status: string; gatewayStatus?: string | null }[];

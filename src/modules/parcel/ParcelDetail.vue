@@ -62,7 +62,10 @@ const photos = computed(() => {
   const d = detail.value;
   const all = new Map<string, string>();
   if (!d) return all;
-  if (d.pickupScreenshot) all.set(d.pickupScreenshot, "取件短信");
+  const shots = d.pickupScreenshots?.length ? d.pickupScreenshots : d.pickupScreenshot ? [d.pickupScreenshot] : [];
+  shots.forEach((id, i) => {
+    all.set(id, shots.length > 1 ? `取件短信 #${i + 1}` : "取件短信");
+  });
   for (const p of d.pickupPhotos || []) {
     all.set(p.photoId, p.label || (p.kind === "overview" ? "包裹全景图" : "快递面单"));
   }
