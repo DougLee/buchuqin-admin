@@ -77,6 +77,18 @@ const photos = computed(() => {
   return all;
 });
 
+const loadedPreviewUrls = computed(() =>
+  [...photos.value.keys()].map((id) => imgUrls.value[id]).filter((u): u is string => !!u),
+);
+function previewIndex(id: string) {
+  const url = imgUrls.value[id];
+  const idx = url ? loadedPreviewUrls.value.indexOf(url) : -1;
+  return idx >= 0 ? idx : 0;
+}
+async function loadAllPhotos() {
+  await Promise.all([...photos.value.keys()].map((id) => photo(id)));
+}
+
 async function load() {
   error.value = "";
   loading.value = true;
@@ -177,10 +189,35 @@ onBeforeUnmount(() => {
         </dl>
 
         <section v-if="photos.size && canParcel('GET', 'photos/:id')">
-          <h3>订单凭证</h3>
-          <div v-for="[id, stage] in photos" :key="id" class="parcel-proof">
-            <ElButton v-if="!imgUrls[id]" :loading="fetching[id]" @click="photo(id)">查看{{ stage }}凭证</ElButton>
-            <figure v-else><img :src="imgUrls[id]" :alt="stage + '凭证'" /><figcaption>{{ stage }}</figcaption></figure>
+          <div class="parcel-proof-head">
+            <h3>订单凭证</h3>
+            <ElButton
+              v-if="photos.size > 1 && loadedPreviewUrls.length < photos.size"
+              link
+              type="primary"
+              size="small"
+              @click="loadAllPhotos"
+            >
+              展开全部（{{ photos.size }} 张）
+            </ElButton>
+          </div>
+          <div class="parcel-proof-grid">
+            <div v-for="[id, stage] in photos" :key="id" class="parcel-proof">
+              <ElButton v-if="!imgUrls[id]" :loading="fetching[id]" @click="photo(id)">查看{{ stage }}凭证</ElButton>
+              <figure v-else class="parcel-proof-card">
+                <ElImage
+                  class="parcel-proof-img"
+                  :src="imgUrls[id]"
+                  :alt="stage + '凭证'"
+                  :preview-src-list="loadedPreviewUrls"
+                  :initial-index="previewIndex(id)"
+                  preview-teleported
+                  hide-on-click-modal
+                  fit="contain"
+                />
+                <figcaption>{{ stage }}（点击放大）</figcaption>
+              </figure>
+            </div>
           </div>
         </section>
 
@@ -225,7 +262,11 @@ onBeforeUnmount(() => {
 <style scoped>
 h3 { margin-top: 20px; font-size: 15px; }
 li { margin-bottom: 9px; overflow-wrap: anywhere; }
-.parcel-proof { display: inline-block; margin: 4px; }
-figure { margin: 0; }
-img { max-width: 100%; max-height: 320px; object-fit: contain; }
+.parcel-proof-head { display: flex; align-items: center; justify-content: space-between; margin-top: 20px; }
+.parcel-proof-head h3 { margin: 0; }
+.parcel-proof-grid { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+.parcel-proof { display: inline-flex; }
+.parcel-proof-card { margin: 0; padding: 8px; border: 1px solid #e4ece6; border-radius: 10px; background: #fafcfb; text-align: center; }
+.parcel-proof-img { width: 180px; height: 180px; display: block; border-radius: 6px; cursor: zoom-in; background: #f2f5f3; }
+.parcel-proof-card figcaption { margin-top: 6px; font-size: 12px; color: #5b6d62; }
 </style>
