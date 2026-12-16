@@ -39,6 +39,7 @@ export interface DedicatedRunner {
   userId?: string;
   phone?: string;
   name?: string;
+  gender?: "male" | "female" | "";
   enabled?: boolean;
   buildingIds?: string[];
 }
@@ -48,6 +49,7 @@ export interface Settings {
   pickupMinutes?: number;
   buyerInterventionMinutes?: number;
   autoAssignMinutes?: number;
+  urgentFee?: number;
   dedicatedRunners?: DedicatedRunner[];
   limit?: number;
   stations: Station[];
@@ -68,7 +70,7 @@ export interface Config {
   campusId: string;
   settings: Settings;
   platform: Platform;
-  buildings: { id: string; name: string }[];
+  buildings: { id: string; name: string; gender?: string }[];
   platformEditable: boolean;
 }
 export interface Page<T> {

@@ -118,6 +118,7 @@ watch([status, issue, search, page, pageSize], load, { immediate: true });
         <template #default="{ row }">
           <div class="po-route">{{ row.stationName || row.stationId }} → {{ row.buildingName || row.buildingId }}</div>
           <div class="po-tags">
+            <ElTag v-if="asOrder(row).tip > 0" size="small" type="danger" effect="dark">加急 +¥{{ fenToYuan(asOrder(row).tip) }}</ElTag>
             <ElTag v-if="(asOrder(row).packageCount ?? 1) > 1" size="small" type="success" effect="light">共 {{ asOrder(row).packageCount }} 件</ElTag>
             <ElTag size="small" effect="plain">{{ sizeName[asOrder(row).size] }}</ElTag>
             <ElTag size="small" :type="asOrder(row).mode === 'room' ? 'warning' : 'info'" effect="plain">{{ modeName[asOrder(row).mode] }}</ElTag>
@@ -132,9 +133,10 @@ watch([status, issue, search, page, pageSize], load, { immediate: true });
           </div>
         </template>
       </ElTableColumn>
-      <ElTableColumn label="服务费" width="120">
+      <ElTableColumn label="服务费" width="130">
         <template #default="{ row }">
-          <div class="po-money">¥{{ fenToYuan(row.fee) }}</div>
+          <div class="po-money">¥{{ fenToYuan(row.fee + (row.tip || 0)) }}</div>
+          <div v-if="row.tip > 0" class="po-sub">含加急 ¥{{ fenToYuan(row.tip) }}</div>
           <div v-if="row.discount > 0" class="po-sub">券减 ¥{{ fenToYuan(row.discount) }}</div>
         </template>
       </ElTableColumn>

@@ -161,8 +161,10 @@ const fields = computed(() => {
     ["取件截止", fmtDateTime(o.pickupBy)],
     ["实际取件", fmtDateTime(o.pickedAt)],
     ["提交送达", fmtDateTime(o.deliveredAt)],
-    ["服务费", "¥" + fenToYuan(o.fee)],
+    ["基础服务费", "¥" + fenToYuan(o.fee)],
+    ...(o.tip > 0 ? [["加急配送费", "¥" + fenToYuan(o.tip) + "（100%归跑腿员）"] as [string, string]] : []),
     ["优惠", "¥" + fenToYuan(o.discount)],
+    ["实付金额", "¥" + fenToYuan(Math.max(0, o.fee - o.discount) + (o.tip || 0))],
     ["跑腿报酬", "¥" + fenToYuan(o.reward)],
   ];
 });

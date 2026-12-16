@@ -36,6 +36,15 @@ const setPriceYuan = (size: Size, mode: Mode, val: number | undefined) => {
   if (!settings.value) return;
   (settings.value.prices[size] ||= {})[mode] = val == null || Number.isNaN(val) ? undefined : yuanToFen(val);
 };
+const urgentFeeYuan = computed({
+  get: () => Number(fenToYuan(settings.value?.urgentFee ?? 0)),
+  set: (val: number | undefined) => {
+    if (!settings.value) return;
+    settings.value.urgentFee = val == null || Number.isNaN(val) ? 0 : Math.max(0, yuanToFen(val));
+  },
+});
+const buildingLabel = (b: { name: string; gender?: string }) =>
+  b.gender === "male" ? `${b.name}（男）` : b.gender === "female" ? `${b.name}（女）` : b.name;
 
 async function load() {
   loading.value = true;
@@ -48,6 +57,7 @@ async function load() {
         acceptMinutes: 60,
         buyerInterventionMinutes: 30,
         autoAssignMinutes: 0,
+        urgentFee: 0,
         dedicatedRunners: [],
         limit: 5,
         stations: [],
@@ -59,11 +69,13 @@ async function load() {
     s.acceptMinutes = s.acceptMinutes ?? 60;
     s.buyerInterventionMinutes = s.buyerInterventionMinutes ?? 30;
     s.autoAssignMinutes = s.autoAssignMinutes ?? 0;
+    s.urgentFee = s.urgentFee ?? 0;
     s.dedicatedRunners = Array.isArray(s.dedicatedRunners)
       ? s.dedicatedRunners.map((r) => ({
           userId: r.userId || "",
           phone: r.phone || "",
           name: r.name || "",
+          gender: r.gender === "male" || r.gender === "female" ? r.gender : "",
           enabled: r.enabled !== false,
           buildingIds: Array.isArray(r.buildingIds) ? [...r.buildingIds] : [],
         }))
@@ -91,7 +103,7 @@ const removeStation = (index: number) => settings.value?.stations.splice(index, 
 const asStation = (row: unknown) => row as Station;
 const addDedicatedRunner = () => {
   if (!settings.value) return;
-  (settings.value.dedicatedRunners ||= []).push({ userId: "", phone: "", name: "", enabled: true, buildingIds: [] });
+  (settings.value.dedicatedRunners ||= []).push({ userId: "", phone: "", name: "", gender: "", enabled: true, buildingIds: [] });
 };
 const removeDedicatedRunner = (index: number) => settings.value?.dedicatedRunners?.splice(index, 1);
 const asRunner = (row: unknown) => row as DedicatedRunner;
@@ -188,6 +200,7 @@ async function save() {
       userId: (r.userId || "").trim(),
       phone: (r.phone || "").trim(),
       name: (r.name || "").trim(),
+      gender: r.gender === "male" || r.gender === "female" ? r.gender : "",
       enabled: r.enabled !== false,
       buildingIds: Array.isArray(r.buildingIds) ? r.buildingIds : [],
     }))
@@ -207,6 +220,7 @@ async function save() {
         acceptMinutes: acceptMins,
         buyerInterventionMinutes: buyerInterventionMins,
         autoAssignMinutes: autoAssignMins,
+        urgentFee: Math.max(0, Math.min(10000, Math.round(Number(s.urgentFee ?? 0)))),
         dedicatedRunners: runners,
         limit: Math.max(1, Math.round(Number(s.limit ?? 5))),
         stations: s.stations.map((st) => ({
@@ -270,6 +284,12 @@ watch(() => props.campus, load, { immediate: true });
               <div class="ps-hint">默认 30 分钟；接单后超该时长仍未拍照取件，下单人可取消或强制退回大厅。</div>
             </ElFormItem>
           </ElCol>
+          <ElCol :xs="24" :sm="12" :lg="6">
+            <ElFormItem label="加急配送费（元，0 为关闭）">
+              <ElInputNumber v-model="urgentFeeYuan" :min="0" :max="100" :step="0.5" :precision="2" style="width: 180px" />
+              <div class="ps-hint">每单固定加收，100% 归跑腿员收益，优惠券不抵扣加急费；填 0 时小程序隐藏加急开关。</div>
+            </ElFormItem>
+          </ElCol>
         </ElRow>
       </div>
 
@@ -278,7 +298,7 @@ watch(() => props.campus, load, { immediate: true });
         <div class="ps-section__head">
           <div>
             <h3>专职跑腿员兜底派单</h3>
-            <span class="ps-hint">订单先发到大厅供同学抢单，超过设定时间无人接单时自动派给启用的专职跑腿员（支持送到楼下与送到寝室，多专职按在手单量最少自动轮询）。</span>
+            <span class="ps-hint">订单先发到大厅供同学抢单，超过设定时间无人接单时按楼栋性别自动派给启用的专职跑腿员（男栋派男、女栋派女；配置负责楼栋后，该专职仅接这些楼的送到寝室订单）。</span>
           </div>
           <ElButton v-if="canEditCampus" size="small" type="primary" plain @click="addDedicatedRunner">添加专职人员</ElButton>
         </div>
@@ -300,10 +320,18 @@ watch(() => props.campus, load, { immediate: true });
               </div>
             </template>
           </ElTableColumn>
+          <ElTableColumn label="性别" width="120" align="center">
+            <template #default="{ row }">
+              <ElSelect v-model="asRunner(row).gender" placeholder="请选择" clearable style="width: 96px">
+                <ElOption label="男" value="male" />
+                <ElOption label="女" value="female" />
+              </ElSelect>
+            </template>
+          </ElTableColumn>
           <ElTableColumn label="启用" width="84" align="center">
             <template #default="{ row }"><ElSwitch v-model="asRunner(row).enabled" /></template>
           </ElTableColumn>
-          <ElTableColumn label="送到寝室可接楼栋（留空=全校楼栋）" min-width="280">
+          <ElTableColumn label="送到寝室可接楼栋（留空=全校同性别楼栋）" min-width="260">
             <template #default="{ row }">
               <ElSelect
                 v-model="asRunner(row).buildingIds"
@@ -312,10 +340,10 @@ watch(() => props.campus, load, { immediate: true });
                 collapse-tags-tooltip
                 clearable
                 filterable
-                placeholder="全校楼栋均可接（含送楼下与送寝室）"
+                placeholder="留空=按性别自动匹配全校楼栋"
                 style="width: 100%"
               >
-                <ElOption v-for="b in config.buildings" :key="b.id" :label="b.name" :value="b.id" />
+                <ElOption v-for="b in config.buildings" :key="b.id" :label="buildingLabel(b)" :value="b.id" />
               </ElSelect>
             </template>
           </ElTableColumn>
