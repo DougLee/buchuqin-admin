@@ -14,6 +14,13 @@ import type {
 } from "../types";
 import { fenToYuan, yuanToFen } from "../utils/money";
 import { fmtDateTime } from "../utils/datetime";
+// 订货批次/订单状态字典见 src/dicts/inventory（RESTOCK_*，IKIYMM 集中化）
+import {
+  RESTOCK_ORDER_STATUS_CLASS,
+  RESTOCK_ORDER_STATUS_TEXT,
+  RESTOCK_PHASE_CLASS,
+  RESTOCK_PHASE_TEXT,
+} from "../dicts";
 
 /**
  * 订货单（IKFOQ0，2026-09-15 grilling 定版）：
@@ -36,13 +43,6 @@ const batches = ref<RestockBatch[]>([]);
 const tab = ref<"batches" | "orders">("batches");
 const hqOrders = ref<RestockOrder[]>([]);
 
-// 订货批次/订单状态字典见 src/dicts/inventory（RESTOCK_*，IKIYMM 集中化）
-import {
-  RESTOCK_ORDER_STATUS_CLASS,
-  RESTOCK_ORDER_STATUS_TEXT,
-  RESTOCK_PHASE_CLASS,
-  RESTOCK_PHASE_TEXT,
-} from "../dicts";
 const router = useRouter();
 const notify = (message: string, error = false) =>
   ElMessage({ message, type: error ? "error" : "success", showClose: true });

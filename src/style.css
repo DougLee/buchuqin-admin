@@ -413,11 +413,6 @@ a {
   .user-chip b, .user-chip > svg { display: none; }
   .campus-select select { max-width: 116px; }
 }
-.menu-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-}
 .user-menu {
   position: absolute;
   right: 0;
@@ -566,6 +561,7 @@ a {
 }
 .head-actions {
   display: flex;
+  align-items: center;
   gap: 10px;
 }
 /* IKGI1C 打烊停单：页头状态徽标（stretch 容器里不随按钮拉高） */
@@ -731,17 +727,6 @@ a {
   font-size: 12px;
   text-align: center;
   padding: 22px 0;
-}
-/* 批量放行/回收（IKCKX4）勾选列：窄列居中，点击区域放大 */
-.check-cell {
-  width: 36px;
-  text-align: center;
-}
-.check-cell input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  cursor: pointer;
-  accent-color: var(--brand);
 }
 .chart-empty {
   position: absolute;
@@ -1137,26 +1122,6 @@ a {
   border-radius: 8px;
   color: #725a49;
 }
-/* IKAJSW：用户抽屉订单流水 */
-.user-orders {
-  margin-top: 16px;
-}
-.user-orders table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.user-orders th {
-  text-align: left;
-  color: var(--muted);
-  font-weight: 500;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
-}
-.user-orders td {
-  padding: 7px 8px;
-  border-bottom: 1px solid #f0f3f1;
-}
 .bottom-grid {
   display: grid;
   grid-template-columns: 1.4fr 1fr;
@@ -1277,159 +1242,6 @@ td {
   align-items: center;
   margin-bottom: 14px;
 }
-.filter-search {
-  position: relative;
-  width: min(320px, 100%);
-  flex: 0 1 320px;
-}
-.filter-search > .filter-search__icon {
-  position: absolute;
-  z-index: 2;
-  left: 14px;
-  top: 50%;
-  width: 14px;
-  height: 14px;
-  border: 2px solid #6f877e;
-  border-radius: 50%;
-  transform: translateY(-58%);
-  pointer-events: none;
-}
-.filter-search > .filter-search__icon::after {
-  content: "";
-  position: absolute;
-  width: 7px;
-  border-top: 2px solid #6f877e;
-  transform: rotate(45deg);
-  right: -6px;
-  bottom: -4px;
-}
-.filter-search .el-input {
-  width: 100%;
-}
-.filter-search .el-input__wrapper {
-  min-height: 42px;
-  padding: 0 12px 0 42px;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 0 0 1px var(--line) inset;
-  transition: box-shadow 180ms ease, background-color 180ms ease;
-}
-.filter-search .el-input__wrapper:hover {
-  box-shadow: 0 0 0 1px #a7bbb2 inset;
-}
-.filter-search .el-input__wrapper.is-focus {
-  box-shadow:
-    0 0 0 1px var(--brand) inset,
-    0 0 0 3px rgb(21 156 85 / 10%);
-}
-.filter-search .el-input__inner {
-  height: 40px;
-  color: var(--ink);
-  font-size: 14px;
-}
-.filter-search .el-input__inner::placeholder {
-  color: #92a098;
-}
-.filter-btn {
-  height: 40px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #fff;
-  padding: 0 14px;
-  color: #4d6157;
-  font-size: 12px;
-}
-.toolbar .filter-select {
-  width: 180px;
-}
-.toolbar .filter-date {
-  width: 148px;
-}
-.order-element-table {
-  --el-table-header-bg-color: #f5f8f6;
-  --el-table-row-hover-bg-color: #f2f8f4;
-  --el-table-border-color: var(--line);
-}
-.order-element-table .el-button + .el-button {
-  margin-left: 6px;
-}
-.order-status-dialog .el-select {
-  width: 100%;
-}
-.order-status-form {
-  margin-top: 20px;
-}
-@media (max-width: 720px) {
-  .toolbar .filter-select,
-  .toolbar .filter-date {
-    width: 100%;
-  }
-}
-/* IKD6FG：分类可搜索下拉（combobox）——外观对齐 .filter-btn */
-.category-combobox {
-  position: relative;
-  height: 40px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #fff;
-  color: #4d6157;
-  font-size: 12px;
-  /* IKDCGI：点 padding 区也能聚焦 input 开菜单 */
-  cursor: text;
-}
-.category-combobox:hover {
-  border-color: var(--brand);
-}
-.category-combobox input {
-  width: 150px;
-  height: 100%;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  padding: 0 14px;
-  color: #294034;
-  font-size: 12px;
-}
-.category-combobox input::placeholder {
-  color: var(--muted);
-}
-.category-combobox__menu {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 4px);
-  left: 0;
-  min-width: 100%;
-  max-height: 240px;
-  overflow-y: auto;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 10px 28px #10281c14;
-}
-.category-combobox__menu li {
-  padding: 8px 10px;
-  border-radius: 7px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.category-combobox__menu li:hover {
-  background: #f2f7f4;
-}
-.category-combobox__menu li.active {
-  color: var(--brand);
-  background: #159c5512;
-  font-weight: 600;
-}
-.category-combobox__menu li.empty {
-  color: var(--muted);
-  cursor: default;
-}
-.toolbar-spacer {
-  flex: 1;
-}
 .data-panel {
   overflow: hidden;
 }
@@ -1457,7 +1269,6 @@ td {
 .table-wrap {
   overflow-x: auto;
 }
-.mobile-record-list { display: none; }
 /* 操作列（IKD6FG 道哥反馈）：贴内容宽 + 按钮居中。
    ⚠️ drawer.css 里同名 .row-actions 是 display:flex（旧行内按钮布局），
    flex 会把 td 脱离 table-cell（浏览器套匿名 cell 包裹），再叠 width:1%
@@ -1471,19 +1282,6 @@ td.row-actions {
   width: 150px;
   white-space: nowrap;
   text-align: center;
-}
-/* 表格图片列（类别图/Banner 图）：统一缩略，原图尺寸裸奔会把行撑爆 */
-/* IKDG8V 手机号按需查看：打码态虚线下划线暗示可点，展开态品牌绿 */
-.phone-reveal {
-  cursor: pointer;
-}
-.phone-reveal:not(.phone-reveal--shown) {
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-.phone-reveal--shown {
-  color: #159c55;
-  font-weight: 600;
 }
 .cell-thumb {
   display: block;
@@ -1675,12 +1473,6 @@ td.row-actions {
     flex-wrap: wrap;
     gap: 8px;
   }
-  .filter-search {
-    width: 100%;
-  }
-  .toolbar-spacer {
-    display: none;
-  }
   .dashboard-grid {
     grid-template-columns: 1fr;
   }
@@ -1696,40 +1488,6 @@ td.row-actions {
   .table-wrap table {
     min-width: 720px;
   }
-  .table-wrap.has-mobile-cards {
-    overflow: visible;
-  }
-  .has-mobile-cards > .desktop-data-table {
-    display: none;
-  }
-  .mobile-record-list {
-    display: grid;
-    gap: 10px;
-    padding: 10px;
-    background: #eef3ef;
-  }
-  .mobile-record-card {
-    display: grid;
-    gap: 9px;
-    padding: 14px;
-    background: #fff;
-    border: 1px solid #dfe8e2;
-    border-radius: 14px;
-    box-shadow: 0 5px 16px #123c2810;
-  }
-  .mobile-record-card > header,
-  .mobile-record-card > footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-  .mobile-record-card p,
-  .mobile-record-card small { margin: 0; }
-  .mobile-record-card p { color: #294a3c; font-size: 14px; }
-  .mobile-record-card small { color: var(--muted); }
-  .mobile-record-card footer b { color: var(--orange); font-size: 17px; }
-  .mobile-record-empty { margin: 0; padding: 28px; text-align: center; color: var(--muted); }
   button,
   .btn,
   select {
@@ -1837,249 +1595,6 @@ td.row-actions {
   line-height: 1.7;
 }
 
-/* 自助改密弹窗（IK9KWO） */
-.modal-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 60;
-}
-/* 自助改密弹窗（IK9KWO → IKCJ3L 独立样式：左对齐表单 + 关闭钮 + 密码可见切换） */
-.pwd-card {
-  width: 360px;
-  /* IKD7TL 扩展：底色与弹框体系统一为纯白面板 */
-  background: #fff;
-  border-radius: 18px;
-  padding: 22px 24px 24px;
-  box-shadow: 0 30px 80px #04150f59;
-  animation: slide-in 0.22s ease;
-}
-.pwd-card__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-}
-.pwd-card__head h2 {
-  margin: 0;
-  font-size: 17px;
-  letter-spacing: -0.3px;
-  color: #153628;
-}
-.pwd-card__close {
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #6b7a72;
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 0.2s ease;
-}
-.pwd-card__close:hover {
-  background: #e9f1eb;
-  color: #153628;
-}
-.pwd-card__toggle {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  margin: -4px 0 10px;
-  color: var(--brand);
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.pwd-card__toggle:hover {
-  text-decoration: underline;
-}
-.pwd-card__actions {
-  display: flex;
-  gap: 10px;
-  margin-top: 14px;
-}
-.pwd-card__actions .btn {
-  flex: 1;
-  height: 42px;
-}
-
-/* 官方库导入弹窗（IKAJSO）：搜索 + 多选列表 */
-.import-drawer {
-  width: 460px;
-}
-.import-search {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.import-search input {
-  flex: 1;
-}
-.import-list {
-  list-style: none;
-  margin: 0 0 8px;
-  padding: 0;
-  max-height: 46vh;
-  overflow-y: auto;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-}
-.import-list li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  cursor: pointer;
-  border-bottom: 1px solid #eef2f6;
-}
-.import-list li:last-child {
-  border-bottom: none;
-}
-.import-list li.picked {
-  background: #f0f9f1;
-}
-.import-item-copy {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.import-item-copy strong {
-  font-size: 13px;
-  color: #17251d;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.import-item-copy small {
-  color: #8b9991;
-  font-size: 12px;
-}
-.import-thumb-blank {
-  background: #f1f5f4;
-}
-.import-list-empty {
-  padding: 24px 0;
-  text-align: center;
-  color: #8b9991;
-  font-size: 13px;
-}
-.import-pager {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 12px;
-  color: #5f6f66;
-  margin-bottom: 12px;
-}
-.import-pager button {
-  border: 1px solid #dbe4de;
-  background: #fff;
-  border-radius: 6px;
-  padding: 2px 10px;
-  cursor: pointer;
-}
-.import-pager button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.import-result {
-  margin-bottom: 4px;
-}
-.import-skips {
-  list-style: none;
-  margin: 0 0 8px;
-  padding: 8px 12px;
-  background: #fff8ec;
-  border-radius: 8px;
-  font-size: 12px;
-  color: #9a6b1f;
-  max-height: 120px;
-  overflow-y: auto;
-}
-/* IKAJSO：商品名旁「上游已更新」角标 */
-.upstream-badge {
-  margin-left: 8px;
-  flex-shrink: 0;
-}
-
-/* IKBW0C：订单号末 8 位（用户端可见部分）高亮，客服与客户肉眼对读 */
-.order-no__tail {
-  color: #1d6b40;
-  background: #e6f5ec;
-  border-radius: 4px;
-  padding: 1px 4px;
-}
-/* 道哥 2026-09-23：列表订单号复制 icon（末 8 位对读保留，icon 取完整单号） */
-.order-no__dots {
-  color: #64748b;
-  padding: 0 1px;
-}
-.order-no-copy {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  color: #94a3b8;
-  padding: 2px;
-  margin-left: 4px;
-  border-radius: 4px;
-  vertical-align: middle;
-  transition: color 0.15s;
-}
-.order-no-copy:hover {
-  color: #1d6b40;
-  background: #e6f5ec;
-}
-.order-no-copy.copied {
-  color: #1d6b40;
-}
-.order-no-copy__ok {
-  font-size: 11px;
-  line-height: 1;
-  white-space: nowrap;
-}
-/* 订单详情/改状态弹窗：完整单号通栏（全号可见，无复制钮） */
-.order-no-full.wide {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.order-no-full.wide > span {
-  flex-shrink: 0;
-}
-.order-no-full__value {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 14px;
-  letter-spacing: 0.3px;
-}
-/* IKBW0C/D：商品列多商品每行一个（itemsText 以 \n 连接） */
-.cell-lines {
-  white-space: pre-line;
-}
-
-/* 订单用户列：主行手机号（打码号等宽对读易扫），次行楼栋房号辅助定位；
-   次行 #475569（slate-600）≥4.5:1 对比度 */
-.user-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.user-cell__phone {
-  font-variant-numeric: tabular-nums;
-}
-.user-cell__addr {
-  font-size: 12px;
-  color: #475569;
-}
-
 /* IKBW0Q/IKC1AF：打印机编辑页形态（一校区一台，绑定信息+操作一页完成） */
 .printer-view {
   max-width: 560px;
@@ -2091,56 +1606,16 @@ td.row-actions {
   color: var(--muted);
   line-height: 1.7;
 }
-.printer-view .drawer-fields {
-  margin-bottom: 14px;
-}
 .printer-view__actions {
   display: flex;
   gap: 10px;
 }
-
-/* ---------- 抽奖转盘（IKD6FC）：奖位类型徽标 ---------- */
-.wheel-type {
-  display: inline-block;
-  font-size: 12px;
-  font-weight: 700;
-  padding: 2px 10px;
-  border-radius: 999px;
-}
-.wheel-type.is-coupon {
-  background: #eaf8e8;
-  color: #07883b;
-}
-.wheel-type.is-partner {
-  background: #fff4e8;
-  color: #c2570f;
-}
-.wheel-type.is-none {
-  background: #eef1ef;
-  color: #667069;
-}
-.wheel-type.is-unset {
-  background: #fff;
-  color: #9aa5a0;
-  border: 1px dashed #d7e2da;
-}
-
 
 /* 校区概览毛利列：负毛利红字提醒（2026-09-18 道哥） */
 .profit-neg {
   color: #c0392b;
   font-weight: 600;
 }
-
-/* 2026-09-19 道哥：订单商品列单行摘要（首商品+等N件），悬停显全部 */
-.cell-ellipsis {
-  display: block;
-  max-width: 300px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 
 /* ---------- IKHFWV 新订单提醒：顶栏铃铛 + 右下浮窗栈 ---------- */
 .notify-bell-glyph {
@@ -2240,21 +1715,6 @@ aside .cl-dot {
   background: #ef4444;
   margin-left: 6px;
   flex-shrink: 0;
-}
-
-/* 道哥 2026-09-24：履约凭证分组（骑手交接/楼长送达） */
-.proof-group {
-  margin-bottom: 10px;
-}
-.proof-group__label {
-  display: block;
-  font-size: 11px;
-  color: #64748b;
-  margin-bottom: 6px;
-  font-weight: 600;
-}
-.proof-group:last-child {
-  margin-bottom: 0;
 }
 
 /* ===== ElMessageBox 全套补全（IKLUV9 收口版，道哥 2026-10-15）：

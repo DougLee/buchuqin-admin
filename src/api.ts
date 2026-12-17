@@ -6,21 +6,17 @@ import type {
   AccountGrant,
   AdminAccount,
   AdminCapability,
-  AdminPermission,
   RbacMenuRow,
   RbacRole,
   RecruitIdcard,
   AdminUser,
   AdminOrganization,
-  OrganizationBootstrapResult,
   UserOrderRow,
   UserStats,
   WechatGroup,
-  AfterSale,
   RefundApplication,
   AuditLog,
   Banner,
-  BarcodeLookup,
   Building,
   BuildingRankReport,
   Campus,
@@ -32,7 +28,6 @@ import type {
   HqDashboardData,
   DispatchInvitation,
   InventoryTxn,
-  MarketingMapData,
   Printer,
   LeaveRequest,
   ListQuery,
@@ -377,11 +372,6 @@ export const api = {
         campus && !query?.campusId ? `campus=${campus}` : undefined,
       )}`,
     ),
-  /** 商品状态计数（IKB3K9 列表 Tab 角标）：口径同列表（含售罄映射）。 */
-  productStatusCounts: (view?: string, campus?: string) =>
-    request<Record<string, number>>(
-      `/admin/products/status-counts${withQuery(view ? `view=${view}` : undefined, campus ? `campus=${campus}` : undefined)}`,
-    ),
   /** 官方库浏览（IKAJSO 导入弹窗）：只读官方库行，校区角色可查。 */
   officialProducts: (query?: ListQuery) =>
     request<PagedResponse<Product>>(
@@ -430,19 +420,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ productIds }),
     }),
-  /** 一键拉取官方库最新资料（IKAJSO）：不动本地售价/上下架/库存。 */
-  pullUpstream: (id: string) =>
-    request<Product>(`/admin/products/${id}/pull-upstream`, {
-      method: "POST",
-    }),
-  lookupBarcode: (barcode: string, view?: string, campus?: string) =>
-    request<BarcodeLookup>(
-      `/admin/products/barcode/lookup${withQuery(view ? `view=${view}` : undefined, campus ? `campus=${campus}` : undefined)}`,
-      {
-        method: "POST",
-        body: JSON.stringify({ barcode }),
-      },
-    ),
   createProduct: (data: Record<string, unknown>, view?: string, campus?: string) =>
     request<Product>(
       `/admin/products${withQuery(view ? `view=${view}` : undefined, campus ? `campus=${campus}` : undefined)}`,
@@ -562,11 +539,6 @@ export const api = {
         body: JSON.stringify(data),
       },
     ),
-  adjustInventory: (data: { productId: string; delta: number; reason: string }) =>
-    request<InventoryTxn>("/admin/inventory/adjust", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
   /** 盘点（IKD6FJ，原「盘点校准」）：提交实际清点数量，后端自动算差额落账（账实相符不落流水）。
    *  #85：reason 收敛为四选一枚举（线下销售/赠送/货损/丢损），非法值后端 400。 */
   stocktake: (
@@ -916,14 +888,6 @@ export const api = {
     }),
   deleteStaff: (id: string) =>
     request<Staff>(`/admin/staff/${id}`, { method: "DELETE" }),
-  /** IKB5PA：status 过滤（pending/cancelled，状态 Tab 用）。 */
-  afterSales: (query?: ListQuery, status?: string) =>
-    request<PagedResponse<AfterSale>>(
-      `/admin/after-sales${withQuery(
-        status ? `status=${status}` : "",
-        listQuery(query),
-      )}`,
-    ),
   /** IKHZKA 退款申请列表（Refund 统一主表；status/source 服务端过滤）。 */
   refunds: (query?: ListQuery, status?: string, source?: string) =>
     request<PagedResponse<RefundApplication>>(
@@ -1121,22 +1085,6 @@ export const api = {
     request<AdminOrganization>(`/admin/organizations/${id}/status`, {
       method: "POST",
       body: JSON.stringify({ status }),
-    }),
-  /** 开通组织一条龙：组织管理员+首校区一次提交；幂等——已有即返回现状。 */
-  bootstrapOrganization: (
-    id: string,
-    data: {
-      adminUsername: string;
-      adminPassword: string;
-      adminNickname?: string;
-      campusName: string;
-      campusShortName: string;
-      campusWarehouseName: string;
-    },
-  ) =>
-    request<OrganizationBootstrapResult>(`/admin/organizations/${id}/bootstrap`, {
-      method: "POST",
-      body: JSON.stringify(data),
     }),
   /** 校区本体增改（IKAJSL）：仅 hq；新校区接入入口。 */
   createCampus: (data: {
@@ -1382,16 +1330,6 @@ export const api = {
         body: JSON.stringify(data),
       },
     ),
-  /* ---------- 营销地图（IKD6FI）：楼栋×楼层×寝室下单聚合 ---------- */
-  /** hq 跨校区视角需带 campus（未选校区时后端 400 提示先选校区）。 */
-  marketingMap: (buildingId: string, days: number, campusId?: string) =>
-    request<MarketingMapData>(
-      `/admin/marketing/map${withQuery(
-        `buildingId=${encodeURIComponent(buildingId)}`,
-        `days=${days}`,
-        campusId ? `campus=${encodeURIComponent(campusId)}` : "",
-      )}`,
-    ),
   /** 首页 Banner（IK9RX2）：营销活动板块内 tab 管理。
    *  IKB5PB：placement 过滤（支付广告位菜单只看 pay-success）；
    *  IKB5PA：status 过滤（启用/隐藏 Tab）。 */
@@ -1423,13 +1361,6 @@ export const api = {
       `/admin/recruit-applications${withQuery(
         status ? `status=${encodeURIComponent(status)}` : "",
         listQuery(query),
-      )}`,
-    ),
-  /** 状态 Tab 角标：原始状态→数量。 */
-  recruitStatusCounts: (campusId?: string) =>
-    request<Record<string, number>>(
-      `/admin/recruit-applications/status-counts${withQuery(
-        campusId ? `campus=${encodeURIComponent(campusId)}` : "",
       )}`,
     ),
   /** 身份证等资料补录（IKEAGE：运营线下收集后代录，C 端不采集）。 */
@@ -1494,15 +1425,6 @@ export const api = {
   /** 配送费/起送门槛配置（IK9SO6）：金额整数分，校园维度即时生效。
    *  打烊停单（IKGI1C）：closeStart/closeEnd 为 "HH:mm"（start > end = 跨天窗，
    *  两值相同 = 不打烊），manualClosed = 手动闭店（与时间窗叠加）。 */
-  deliveryConfig: () =>
-    request<{
-      deliveryFeeInstant: number;
-      deliveryFeeScheduled: number;
-      deliveryThreshold: number;
-      closeStart?: string;
-      closeEnd?: string;
-      manualClosed?: boolean;
-    }>("/admin/delivery-config"),
   updateDeliveryConfig: (data: {
     deliveryFeeInstant: number;
     deliveryFeeScheduled: number;
@@ -1586,9 +1508,6 @@ export const api = {
    *  判权唯一真源在服务端输出裁剪，此处仅驱动列/区块隐藏与目录展示）。 */
   rbacCapabilities: () =>
     request<AdminCapability[]>("/admin/rbac/capabilities"),
-  /** 权限目录（蛋词体系下已并入菜单树；旧权限目录页兜底保留，后端下线即 404 休眠）。 */
-  rbacPermissions: () =>
-    request<AdminPermission[]>("/admin/rbac/permissions"),
   /** 菜单全量树扁平行（含按钮 type=2 与 perms 串；parentId 为行 id）。 */
   /** 菜单全量树行：后端 perms 为逗号串，此处统一拆数组（页面直用） */
   rbacMenus: async (): Promise<RbacMenuRow[]> =>

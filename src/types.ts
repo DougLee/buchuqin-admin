@@ -98,14 +98,6 @@ export interface AdminOrganization {
   hasGzhSecret: boolean;
 }
 
-/** 开通组织一条龙结果（IKKRMS）：幂等——created=false 表示已有、返回现状。 */
-export interface OrganizationBootstrapResult {
-  organization: AdminOrganization;
-  created: { admin: boolean; campus: boolean };
-  admin: { id: string; username: string; nickname: string; status: string };
-  campus: { id: string; name: string; shortName: string; status: string };
-}
-
 /** 商品类别（全局字典，2026-08-19 类别管理）。productCount 为关联商品数，image 为类别图（IK9RX0）。 */
 export interface Category {
   id: string;
@@ -627,17 +619,6 @@ export interface RbacMenuRow {
   isShow?: boolean;
 }
 
-/** RBAC 权限目录（GET /admin/rbac/permissions 行；蛋词体系下权限目录已并入菜单树，此类型仅旧页兜底）。 */
-export interface AdminPermission {
-  id: string;
-  code: string;
-  name: string;
-  group: string;
-  scope: "platform" | "campus";
-  sort: number;
-  remark: string;
-}
-
 /** 业务 capability（GET /admin/rbac/capabilities 行，IKKRMR/IKKRMY）：
  *  高风险域（订单动作/成本读写）的稳定业务能力标识 + 当前账号持有情况。
  *  判权语义=URL 模式集 ANY-of（持任一模式即持有）；服务端输出裁剪为唯一
@@ -755,37 +736,6 @@ export interface RefundApplication {
   }>;
 }
 
-export interface AfterSale {
-  id: string;
-  userId: string;
-  orderId: string;
-  type: string;
-  description: string;
-  images: string[];
-  status: string;
-  createdAt: string;
-  order?: Order;
-}
-
-/**
- * 售后列表扁平化视图行（IK97FJ）：typeText 为类型中文文案
- * （映射表见售后领域字典，未命中 fallback 原值）。
- */
-export interface AfterSaleRow {
-  id: string;
-  userId: string;
-  orderId: string;
-  type: string;
-  typeText: string;
-  description: string;
-  images: string[];
-  status: string;
-  /** IKB5PA：状态中文（待处理/已取消），列表状态列用。 */
-  statusText?: string;
-  createdAt: string;
-  order?: Order;
-}
-
 /* ---------- 看板 ---------- */
 
 export interface TrendPoint {
@@ -901,46 +851,6 @@ export interface DashboardData {
   forecastSales?: number;
 }
 
-export interface BarcodeLookup {
-  found: boolean;
-  exists?: boolean;
-  /** product-database 本校区库内 | official-library 官方库命中（IKAJSO 导入入口）| open-food-facts | manual */
-  source?: string;
-  product: Partial<Product>;
-}
-
-/* ---------- 表格通用行（各板块行类型的并集） ---------- */
-
-export type AdminRow =
-  | Product
-  | Order
-  | Staff
-  | Coupon
-  | Banner
-  | Promotion
-  | Printer
-  | Building
-  | Room
-  | InventoryTxn
-  | Settlement
-  | CommissionRule
-  | LeaveRequest
-  | DispatchInvitation
-  | AuditLog
-  | AdminUser
-  | AfterSale
-  | Campus
-  | WechatGroup
-  /* IKEAGE：楼长招募报名行 */
-  | RecruitingApplication
-  /* 扁平化视图行 */
-  | LeaveRow
-  | DispatchRow
-  | RuleRow
-  | AfterSaleRow
-  | CategoryRow
-  | WheelRow;
-
 /* 类别字典表格行（name/sort 全局字典 + 派生商品数 + 类别图 IK9RX0） */
 export interface CategoryRow {
   id: string;
@@ -1042,35 +952,6 @@ export interface StocktakeResult {
   applied: boolean;
 }
 
-
-/* ---------- 营销地图（IKD6FI）：楼栋×楼层×寝室下单聚合 ---------- */
-
-export interface MarketingMapRoom {
-  room: string;
-  orders: number;
-  /** 金额（分）。 */
-  amount: number;
-  users: number;
-}
-
-export interface MarketingMapFloor {
-  floor: number;
-  orders: number;
-  /** 金额（分）。 */
-  amount: number;
-  rooms: MarketingMapRoom[];
-}
-
-export interface MarketingMapData {
-  building: { id: string; name: string };
-  days: number;
-  totals: {
-    orders: number;
-    /** 金额（分）。 */
-    amount: number;
-  };
-  floors: MarketingMapFloor[];
-}
 
 /** ===== 订货批次（IKFOQ0，2026-09-15 grilling 定版）===== */
 
