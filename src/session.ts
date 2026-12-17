@@ -245,7 +245,9 @@ export const capabilities = ref<RbacCapabilityEntry[]>([]);
 let sessionGeneration = 0;
 let authorizationRequest = 0;
 let authorizationSignature = "";
+let lastRbacPayload = "";
 let capabilitiesRequest = 0;
+let capabilitiesLoaded = false;
 
 export function getSessionGeneration(): number {
   return sessionGeneration;
@@ -267,9 +269,11 @@ export async function loadCapabilities(): Promise<void> {
     if (request !== capabilitiesRequest || generation !== sessionGeneration)
       return;
     capabilities.value = Array.isArray(list) ? list : [];
+    capabilitiesLoaded = true;
   } catch {
     if (request !== capabilitiesRequest) return;
     capabilities.value = []; // 失败=拒绝一切 capability（默认隐藏，不回退宽松）
+    capabilitiesLoaded = false;
   }
 }
 
@@ -331,12 +335,19 @@ export function canWrite(section: string): boolean {
 /** 登录成功后落地基础会话（权限随后 loadRbac 拉取）。 */
 export function applySession(user: SessionUser) {
   sessionGeneration++;
+  lastRbacPayload = "";
+  capabilitiesLoaded = false;
   sessionUser.value = user;
   localStorage.setItem("adminUser", JSON.stringify(user));
 }
 
-/** 应用 /admin/rbac/permmenu 结果（登录/切校区/权限变更后调用）。 */
-export function applyRbac(me: RbacMe) {
+/** 应用 /admin/rbac/permmenu 结果（登录/切校区/权限变更后调用）。返回值表示授权数据是否发生变化。 */
+export function applyRbac(me: RbacMe): boolean {
+  const payloadJson = JSON.stringify(me);
+  if (rbacLoaded.value && payloadJson === lastRbacPayload) {
+    return false;
+  }
+
   const signature = JSON.stringify([
     me.account.id,
     me.account.orgLevel,
@@ -347,6 +358,7 @@ export function applyRbac(me: RbacMe) {
     me.menus,
     me.super,
     me.nightAccess,
+    me.parcelAccess,
   ]);
   if (signature !== authorizationSignature) {
     authorizationSignature = signature;
@@ -369,11 +381,13 @@ export function applyRbac(me: RbacMe) {
   clearCampusCache();
   rbacVersion.value = me.rbacVersion ?? 0;
   rbacLoaded.value = true;
+  lastRbacPayload = payloadJson;
   try {
-    localStorage.setItem("adminRbac", JSON.stringify(me));
+    localStorage.setItem("adminRbac", payloadJson);
   } catch {
     /* 忽略序列化失败（超限时丢缓存，下次登录重拉） */
   }
+  return true;
 }
 
 /** 拉取有效授权（登录/切校区后调用）。失败=拒绝一切（默认拒绝，不回退宽松）。 */
@@ -386,9 +400,9 @@ export async function loadRbac(): Promise<boolean> {
     const me = await api.rbacPermmenu();
     if (request !== authorizationRequest) return rbacLoaded.value;
     if (generation !== sessionGeneration || me.account.id !== sessionUser.value?.id) return false;
-    applyRbac(me);
-    // IKKRMY：capability 字典随授权上下文刷新（一次拉取存 ref，失败静默 fail closed）
-    void loadCapabilities();
+    const changed = applyRbac(me);
+    // IKKRMY：capability 字典随授权上下文变化刷新（未变且已加载时跳过重复请求）
+    if (changed || !capabilitiesLoaded) void loadCapabilities();
     return true;
   } catch (error) {
     if (request !== authorizationRequest) return rbacLoaded.value;
@@ -410,6 +424,8 @@ export async function loadRbac(): Promise<boolean> {
     // 出路由由拒绝页的重试按钮引导恢复（2026-10-13 道哥：闲置后回页误报修复）
     if (transient) return rbacLoaded.value;
     authorizationEpoch.value++;
+    lastRbacPayload = "";
+    capabilitiesLoaded = false;
     patterns.value = new Set();
     platformPatterns.value = new Set();
     menuTree.value = [];
@@ -429,6 +445,8 @@ export function clearSession() {
   sessionGeneration++;
   authorizationEpoch.value++;
   authorizationSignature = "";
+  lastRbacPayload = "";
+  capabilitiesLoaded = false;
   sessionUser.value = null;
   patterns.value = new Set();
   platformPatterns.value = new Set();
@@ -452,6 +470,8 @@ export function clearSession() {
 
 // Changing the selected campus must not reuse the previous campus enrollment.
 watch(activeCampus, () => {
+  lastRbacPayload = "";
+  capabilitiesLoaded = false;
   nightAccess.value = { authorized: false, enrolled: false, enabled: false };
   parcelAccess.value = { authorized: false, enrolled: false, enabled: false };
   menuTree.value = menuTree.value.filter(m => m.code !== "g.night" && !m.code.startsWith("night-") && m.code !== "g.parcel" && !m.code.startsWith("parcel-"));

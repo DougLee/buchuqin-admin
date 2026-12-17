@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { effectiveCampusId } from "../../session";
 import AdminPageShell from "../../shared/ui/AdminPageShell.vue";
 import { canParcel } from "./api";
-import ParcelOrders from "./ParcelOrders.vue";
-import ParcelSettings from "./ParcelSettings.vue";
-import ParcelCoupons from "./ParcelCoupons.vue";
-import ParcelFinance from "./ParcelFinance.vue";
+
+const ParcelOrders = defineAsyncComponent(() => import("./ParcelOrders.vue"));
+const ParcelSettings = defineAsyncComponent(() => import("./ParcelSettings.vue"));
+const ParcelCoupons = defineAsyncComponent(() => import("./ParcelCoupons.vue"));
+const ParcelFinance = defineAsyncComponent(() => import("./ParcelFinance.vue"));
 
 const props = defineProps<{ section?: "orders" | "config" | "coupons" | "finance" }>();
 

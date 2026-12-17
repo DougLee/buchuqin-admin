@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import * as XLSX from "xlsx";
 import { api } from "../../../../api";
 import { ORDER_STATUS_TABS } from "../../../../dicts";
 import { effectiveCampusId, hasPerm } from "../../../../session";
@@ -29,6 +28,8 @@ const counts = ref<Record<string, number>>({});
 const statusForm = reactive({ status: "", reason: "" });
 
 let generation = 0;
+let countsGeneration = 0;
+let countsLoadedForCampus = "";
 let timer: number | undefined;
 
 const campusId = effectiveCampusId;
@@ -88,9 +89,25 @@ function tabCount(key: string) {
     : Object.values(counts.value).reduce((sum, count) => sum + count, 0);
 }
 
-async function load() {
+async function loadCounts(targetCampusId: string) {
+  const req = ++countsGeneration;
+  try {
+    const result = await api.orderStatusCounts(targetCampusId);
+    if (req === countsGeneration && campusId.value === targetCampusId) {
+      counts.value = result;
+      countsLoadedForCampus = targetCampusId;
+    }
+  } catch {
+    /* 状态计数失败不阻断订单列表 */
+  }
+}
+
+async function load(refreshCounts = false) {
   if (!campusId.value) {
     generation++;
+    countsGeneration++;
+    countsLoadedForCampus = "";
+    counts.value = {};
     rows.value = [];
     total.value = 0;
     loading.value = false;
@@ -98,7 +115,13 @@ async function load() {
   }
 
   const request = ++generation;
+  const targetCampusId = campusId.value;
+  const shouldRefreshCounts =
+    refreshCounts === true || countsLoadedForCampus !== targetCampusId;
   loading.value = true;
+  if (shouldRefreshCounts) {
+    void loadCounts(targetCampusId);
+  }
   try {
     const result = await api.orders(
       currentTab.value.statuses.length ? currentTab.value.statuses.join(",") : "all",
@@ -106,7 +129,7 @@ async function load() {
         page: page.value,
         pageSize: pageSize.value,
         keyword: keyword.value.trim() || undefined,
-        campusId: campusId.value,
+        campusId: targetCampusId,
         deliveryMode: deliveryMode.value || undefined,
         start: dateRange.value?.[0],
         end: dateRange.value?.[1],
@@ -115,7 +138,6 @@ async function load() {
     if (request === generation) {
       rows.value = result.items;
       total.value = result.total;
-      counts.value = await api.orderStatusCounts(campusId.value);
     }
   } catch (error) {
     if (request === generation) {
@@ -153,9 +175,10 @@ async function exportOrders() {
       all.push(...r.items);
       if (all.length >= r.total || !r.items.length) break;
     }
-    // 逐单补配送链：并发 5（详情请求含骑手/楼长反查，量大全跑会打爆）
+    // 逐单补配送链：并发 5（GET /admin/orders 列表行不含 deliveryChain，骑手/楼长只在单查端点返回；
+    // 若行内已有 deliveryChain 则跳过请求）
     const details = new Map<string, Order>();
-    const queue = [...all];
+    const queue = all.filter((row) => !row.deliveryChain);
     async function worker() {
       for (;;) {
         const row = queue.shift();
@@ -167,7 +190,9 @@ async function exportOrders() {
         }
       }
     }
-    await Promise.all(Array.from({ length: 5 }, worker));
+    if (queue.length) {
+      await Promise.all(Array.from({ length: Math.min(5, queue.length) }, worker));
+    }
     const money = (v?: number | null) => (v == null ? "" : `¥${fenToYuan(v)}`);
     const costOf = (o: Order): number | null => {
       const lines = (o.items ?? []) as Array<{
@@ -191,7 +216,7 @@ async function exportOrders() {
       "骑手", "楼长",
     ];
     const rows = all.map((o) => {
-      const d = details.get(o.id);
+      const d = details.get(o.id) ?? o;
       const cost = costOf(o);
       return [
         o.orderNo,
@@ -213,6 +238,7 @@ async function exportOrders() {
         chain(d?.deliveryChain?.manager),
       ];
     });
+    const XLSX = await import("xlsx");
     const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
     sheet["!cols"] = header.map(() => ({ wch: 16 }));
     const book = XLSX.utils.book_new();
@@ -250,7 +276,7 @@ async function outbound(row: Order) {
   try {
     await api.orderAction(row.id, "outbound");
     notify("出库成功，订单已进入配送流程");
-    await load();
+    await load(true);
   } catch (error) {
     notify(error instanceof Error ? error.message : "出库失败", "error");
   } finally {
@@ -280,7 +306,7 @@ async function submitStatus() {
     statusOpen.value = false;
     detailOpen.value = false;
     notify("订单状态已更新");
-    await load();
+    await load(true);
   } catch (error) {
     notify(error instanceof Error ? error.message : "更新失败", "error");
   } finally {
@@ -486,7 +512,7 @@ async function submitRefund() {
       });
       refundOpen.value = false;
       notify("已提交整单退款申请，请到售后退款页审核");
-      await load();
+      await load(true);
       return;
     }
     const amounts = allocateRefundAmounts(
@@ -503,7 +529,7 @@ async function submitRefund() {
     });
     refundOpen.value = false;
     notify("已提交退款申请，请到售后退款页审核");
-    await load();
+    await load(true);
   } catch (error) {
     notify(error instanceof Error ? error.message : "退款提交失败", "error");
   } finally {
@@ -511,7 +537,7 @@ async function submitRefund() {
   }
 }
 
-watch([page, pageSize, statusKey, deliveryMode, dateRange, campusId], load);
+watch([page, pageSize, statusKey, deliveryMode, dateRange, campusId], () => void load());
 watch(keyword, () => {
   if (timer) clearTimeout(timer);
   timer = window.setTimeout(() => {
@@ -519,7 +545,7 @@ watch(keyword, () => {
     void load();
   }, 280);
 });
-onMounted(load);
+onMounted(() => void load(true));
 </script>
 
 <template>
@@ -530,7 +556,7 @@ onMounted(load);
   >
     <template #actions>
       <ElButton :loading="exporting" @click="exportOrders">导出</ElButton>
-      <ElButton :loading="loading" @click="load">刷新</ElButton>
+      <ElButton :loading="loading" @click="load(true)">刷新</ElButton>
     </template>
 
     <section class="order-filter-panel" aria-label="订单筛选">
@@ -578,7 +604,7 @@ onMounted(load);
           </ElCol>
           <ElCol :xs="24" :sm="6" :lg="3">
             <ElFormItem>
-              <ElButton class="search-button" type="primary" :loading="loading" @click="load">
+              <ElButton class="search-button" type="primary" :loading="loading" @click="load()">
                 搜索
               </ElButton>
             </ElFormItem>

@@ -5,14 +5,10 @@
  * - night-orders（夜宵订单）
  * - night-settlements（夜宵结算）
  */
-import NightStoresPage from "./stores/pages/NightStoresPage.vue";
-import NightStoreDetailPage from "./stores/pages/NightStoreDetailPage.vue";
-import NightOrdersPage from "./orders/pages/NightOrdersPage.vue";
-import NightSettlementsPage from "./settlements/pages/NightSettlementsPage.vue";
+export const NightStoreDetailPage = () => import("./stores/pages/NightStoreDetailPage.vue");
 
 export const nightViews = {
-  "night-stores": NightStoresPage,
-  "night-orders": NightOrdersPage,
-  "night-settlements": NightSettlementsPage,
+  "night-stores": () => import("./stores/pages/NightStoresPage.vue"),
+  "night-orders": () => import("./orders/pages/NightOrdersPage.vue"),
+  "night-settlements": () => import("./settlements/pages/NightSettlementsPage.vue"),
 };
-export { NightStoreDetailPage };

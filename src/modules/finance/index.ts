@@ -1,1 +1,4 @@
-import SettlementPage from"./settlements/pages/SettlementPage.vue";import CommissionRulePage from"./rules/pages/CommissionRulePage.vue";export const financeViews={finance:SettlementPage,rules:CommissionRulePage};
+export const financeViews = {
+  finance: () => import("./settlements/pages/SettlementPage.vue"),
+  rules: () => import("./rules/pages/CommissionRulePage.vue"),
+};

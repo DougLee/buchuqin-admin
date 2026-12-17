@@ -1,13 +1,7 @@
-import CategoryPage from "./categories/pages/CategoryPage.vue";
-import PlatformProductsPage from "./products/pages/PlatformProductsPage.vue";
-import OrgProductsPage from "./products/pages/OrgProductsPage.vue";
-import OfficialProductsPage from "./products/pages/OfficialProductsPage.vue";
-import CampusProductsPage from "./products/pages/CampusProductsPage.vue";
-
 export const catalogViews = {
-  categories: CategoryPage,
-  "platform-products": PlatformProductsPage,
-  "org-products": OrgProductsPage,
-  "official-products": OfficialProductsPage,
-  products: CampusProductsPage,
+  categories: () => import("./categories/pages/CategoryPage.vue"),
+  "platform-products": () => import("./products/pages/PlatformProductsPage.vue"),
+  "org-products": () => import("./products/pages/OrgProductsPage.vue"),
+  "official-products": () => import("./products/pages/OfficialProductsPage.vue"),
+  products: () => import("./products/pages/CampusProductsPage.vue"),
 };

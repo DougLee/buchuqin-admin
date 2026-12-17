@@ -193,3 +193,28 @@ test('night enrollment narrows existing grants and campus changes clear the old 
   m.activeCampus.value='campus-B';assert.equal(m.nightEnabled.value,false);assert.equal(m.nightAccess.value.history,undefined);
   reset();
 });
+
+test('unchanged RBAC payload skips localStorage rewrite until payload or campus changes', () => {
+  reset();
+  const payload = { ...me(['GET /admin/orders']), nightAccess: { authorized: true, enrolled: true, enabled: true } };
+  let writes = 0;
+  const originalSetItem = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = (...args) => {
+    if (args[0] === 'adminRbac') writes++;
+    return originalSetItem(...args);
+  };
+  try {
+    assert.equal(m.applyRbac(payload), true);
+    assert.equal(writes, 1);
+    assert.equal(m.applyRbac(payload), false);
+    assert.equal(writes, 1);
+    m.activeCampus.value = 'campus-B';
+    assert.equal(m.nightEnabled.value, false);
+    assert.equal(m.applyRbac(payload), true);
+    assert.equal(m.nightEnabled.value, true);
+    assert.equal(writes, 2);
+  } finally {
+    globalThis.localStorage.setItem = originalSetItem;
+    reset();
+  }
+});

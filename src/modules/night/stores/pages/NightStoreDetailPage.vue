@@ -68,7 +68,10 @@ async function load() {
     if (generation === loadGeneration) loading.value = false;
   }
 }
-onMounted(load);
+onMounted(() => {
+  void load();
+  if (activeTab.value === "stock") void loadTxns();
+});
 watch(effectiveCampusId, (campus, previous) => {
   if (!previous || campus === previous) return;
   loadGeneration++;
@@ -311,6 +314,8 @@ async function submitAdjust() {
     });
     notify("库存已调整");
     adjustOpen.value = false;
+    txnsAllLoaded.value = false;
+    txnsLoaded.value = false;
     await load();
   } catch (e) {
     notify(e instanceof Error ? e.message : "调整失败", "error");
@@ -332,37 +337,66 @@ async function toggleSaleAllowed(row: NightStoreProductRow) {
   }
 }
 
-/* ---------- 完整库存流水：服务端分页拉取后筛选与浏览 ---------- */
+/* ---------- 完整库存流水：未筛选走服务端分页；按类型筛选因后端暂未支持 type 参数回退全量分页缓存 ---------- */
+const txns = ref<NightStockTxnRow[]>([]);
+const txnTotal = ref(0);
 const txnsAll = ref<NightStockTxnRow[]>([]);
+const txnsAllLoaded = ref(false);
+const txnsLoaded = ref(false);
 const txnsLoading = ref(false);
 const txnTypeFilter = ref("");
 const txnPage = ref(1);
 const txnPageSize = ref(20);
+let txnGeneration = 0;
 const txnTypeName = (t: string) => NIGHT_STOCK_TXN_TYPE[t] ?? t;
-async function loadTxns() {
+async function loadTxns(forceRefresh = false) {
+  const gen = ++txnGeneration;
+  if (forceRefresh === true) txnsAllLoaded.value = false;
   txnsLoading.value = true;
   try {
-    txnsAll.value = await fetchAllPages(
-      (q) => api.nightStockTxns(storeId, q.page, q.pageSize),
-      100,
-    );
+    if (!txnTypeFilter.value) {
+      const res = await api.nightStockTxns(storeId, txnPage.value, txnPageSize.value);
+      if (gen !== txnGeneration) return;
+      txns.value = res.items;
+      txnTotal.value = res.total;
+      txnsLoaded.value = true;
+    } else if (!txnsAllLoaded.value) {
+      const all = await fetchAllPages(
+        (q) => api.nightStockTxns(storeId, q.page, q.pageSize),
+        100,
+      );
+      if (gen !== txnGeneration) return;
+      txnsAll.value = all;
+      txnsAllLoaded.value = true;
+      txnsLoaded.value = true;
+    }
   } catch (e) {
-    notify(e instanceof Error ? e.message : "库存流水加载失败", "error");
+    if (gen === txnGeneration) {
+      notify(e instanceof Error ? e.message : "库存流水加载失败", "error");
+    }
   } finally {
-    txnsLoading.value = false;
+    if (gen === txnGeneration) txnsLoading.value = false;
   }
 }
 const txnsFiltered = computed(() =>
   txnTypeFilter.value
     ? txnsAll.value.filter((t) => t.type === txnTypeFilter.value)
-    : txnsAll.value,
+    : txns.value,
 );
 const txnsPaged = computed(() => {
+  if (!txnTypeFilter.value) return txns.value;
   const start = (txnPage.value - 1) * txnPageSize.value;
   return txnsFiltered.value.slice(start, start + txnPageSize.value);
 });
+const txnsTotalDisplay = computed(() =>
+  txnTypeFilter.value ? txnsFiltered.value.length : txnTotal.value,
+);
+watch([txnPage, txnPageSize], () => {
+  if (!txnTypeFilter.value) void loadTxns();
+});
 watch(txnTypeFilter, () => {
   txnPage.value = 1;
+  void loadTxns();
 });
 
 /* ---------- 押金 ---------- */
@@ -594,7 +628,7 @@ async function loadLiq() {
   }
 }
 watch(activeTab, (tab) => {
-  if (tab === "stock" && !txnsAll.value.length) void loadTxns();
+  if (tab === "stock" && !txnsLoaded.value) void loadTxns();
   if (tab === "liquidation" && !liq.value) void loadLiq();
   if (tab === "basic" && detail.value && canWrite.value) void loadManagers(detail.value.campusId, loadGeneration);
 });
@@ -1003,7 +1037,7 @@ const saving = ref(false);
             <ElOption label="全部流水" value="" />
             <ElOption v-for="(label, value) in NIGHT_STOCK_TXN_TYPE" :key="value" :label="label" :value="value" />
           </ElSelect>
-          <ElButton :loading="txnsLoading" @click="loadTxns">刷新流水</ElButton>
+          <ElButton :loading="txnsLoading" @click="loadTxns(true)">刷新流水</ElButton>
         </div>
         <ElTable
           v-loading="txnsLoading"
@@ -1034,7 +1068,7 @@ const saving = ref(false);
         <AdminPagination
           v-model:page="txnPage"
           v-model:page-size="txnPageSize"
-          :total="txnsFiltered.length"
+          :total="txnsTotalDisplay"
         />
       </section>
 

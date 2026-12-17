@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { api, fetchAllPages } from "../../../../api";
 import { COUPON_STATUS_TABS } from "../../../../dicts/status-tab";
@@ -8,7 +8,6 @@ import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import type { AdminUser, Building, Coupon, CouponRecord } from "../../../../types";
 import { fenToYuan, yuanToFen } from "../../../../utils/money";
-import * as XLSX from "xlsx";
 const rows = ref<Coupon[]>([]),
   loading = ref(false),
   saving = ref(false),
@@ -191,9 +190,11 @@ const issueOpen = ref(false),
   issueCountInput = ref<number | null>(null),
   issueUserSearch = ref(""),
   users = ref<AdminUser[]>([]),
+  usersTotal = ref(0),
   usersLoading = ref(false),
   usersError = ref(""),
   issueChecked = ref<Record<string, boolean>>({}),
+  selectedUsersMap = ref<Record<string, AdminUser>>({}),
   // IKD6FI：定向方式——用户多选之外新增「按手机号」「按寝室」（楼栋+楼层+寝室号）
   issueMode = ref<"users" | "phones" | "rooms">("users"),
   issuePhones = ref(""),
@@ -202,14 +203,63 @@ const issueOpen = ref(false),
   issueRoomNos = ref(""),
   buildings = ref<Building[]>([]),
   issuing = ref(false);
+let userSearchSeq = 0;
+let userSearchTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function searchIssueUsers(keywordText = issueUserSearch.value) {
+  const seq = ++userSearchSeq;
+  usersLoading.value = true;
+  usersError.value = "";
+  try {
+    // IKKKC2：定向发券场景明文优先（plainPhone=1 下发），服务端按关键词分页搜索
+    const res = await api.adminUsers(
+      {
+        page: 1,
+        pageSize: 50,
+        keyword: keywordText.trim() || undefined,
+      },
+      true,
+    );
+    if (seq !== userSearchSeq) return;
+    users.value = res.items ?? [];
+    usersTotal.value = res.total ?? users.value.length;
+    for (const u of users.value) {
+      if (issueChecked.value[u.id]) selectedUsersMap.value[u.id] = u;
+    }
+  } catch {
+    if (seq === userSearchSeq) {
+      usersError.value = "用户列表加载失败，可改用「按手机号」或「按寝室」方式发放";
+    }
+  } finally {
+    if (seq === userSearchSeq) usersLoading.value = false;
+  }
+}
+
+function toggleIssueUser(user: AdminUser, checked: boolean) {
+  if (checked) {
+    issueChecked.value[user.id] = true;
+    selectedUsersMap.value[user.id] = user;
+  } else {
+    delete issueChecked.value[user.id];
+    delete selectedUsersMap.value[user.id];
+  }
+}
+
 async function openIssue(row: Coupon) {
+  if (userSearchTimer) {
+    clearTimeout(userSearchTimer);
+    userSearchTimer = undefined;
+  }
   issueCouponRow.value = row;
   issueOpen.value = true;
   usersError.value = "";
   issueChecked.value = {};
+  selectedUsersMap.value = {};
   issueMode.value = "users";
   issuePhones.value = "";
   issueUserSearch.value = "";
+  users.value = [];
+  usersTotal.value = 0;
   issueCountInput.value = null;
   issueBuildingId.value = "";
   issueFloor.value = null;
@@ -219,29 +269,31 @@ async function openIssue(row: Coupon) {
     fetchAllPages(api.buildings)
       .then((list) => (buildings.value = list))
       .catch(() => {});
-  usersLoading.value = true;
-  try {
-    // IKKKC2：定向发券场景明文优先（plainPhone=1 下发），列表页仍走脱敏
-    users.value = await fetchAllPages((query) => api.adminUsers(query, true));
-  } catch {
-    usersError.value = "用户列表加载失败，可改用「按手机号」或「按寝室」方式发放";
-  } finally {
-    usersLoading.value = false;
-  }
+  await searchIssueUsers("");
 }
 const selectedUserIds = computed(() =>
   Object.keys(issueChecked.value).filter((id) => issueChecked.value[id]),
 );
-/** 搜索框过滤已加载用户（昵称 / 手机号包含匹配，勾选状态不受过滤影响）。 */
-const issueUserFiltered = computed(() => {
-  const kw = issueUserSearch.value.trim();
-  if (!kw) return users.value;
-  return users.value.filter(
-    (u) =>
-      u.nickname.includes(kw) ||
-      (u.phone || u.phoneMasked || "").includes(kw) ||
-      u.id.includes(kw),
-  );
+const selectedUsers = computed(() =>
+  selectedUserIds.value
+    .map((id) => selectedUsersMap.value[id])
+    .filter((u): u is AdminUser => Boolean(u)),
+);
+watch(issueUserSearch, (val) => {
+  if (!issueOpen.value || issueMode.value !== "users") return;
+  if (userSearchTimer) clearTimeout(userSearchTimer);
+  userSearchTimer = setTimeout(() => {
+    void searchIssueUsers(val);
+  }, 300);
+});
+watch(issueOpen, (isOpen) => {
+  if (!isOpen && userSearchTimer) {
+    clearTimeout(userSearchTimer);
+    userSearchTimer = undefined;
+  }
+});
+onBeforeUnmount(() => {
+  if (userSearchTimer) clearTimeout(userSearchTimer);
 });
 function userLabel(u: AdminUser) {
   return u.nickname || u.id;
@@ -410,6 +462,7 @@ async function exportRecords() {
       r.orderNo ?? "",
       fmtRecordTime(r.usedAt),
     ]);
+    const XLSX = await import("xlsx");
     const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
     sheet["!cols"] = header.map(() => ({ wch: 18 }));
     const book = XLSX.utils.book_new();
@@ -718,18 +771,30 @@ watch([recPage, recPageSize], () => void loadRecords());
               v-model="issueUserSearch"
               clearable
               aria-label="搜索用户"
-              placeholder="搜索昵称 / 手机号"
+              placeholder="输入昵称 / 手机号搜索用户"
             />
+            <div v-if="selectedUsers.length" class="issue-selected-tags">
+              <ElTag
+                v-for="user in selectedUsers"
+                :key="user.id"
+                size="small"
+                closable
+                @close="toggleIssueUser(user, false)"
+              >
+                {{ userLabel(user) }}
+              </ElTag>
+            </div>
             <p v-if="usersLoading" class="issue-empty">
               <span class="issue-spinner" aria-hidden="true"></span>
               正在加载用户列表…
             </p>
             <template v-else
-              ><div v-if="issueUserFiltered.length" class="issue-user-list">
+              ><div v-if="users.length" class="issue-user-list">
                 <ElCheckbox
-                  v-for="user in issueUserFiltered"
+                  v-for="user in users"
                   :key="user.id"
-                  v-model="issueChecked[user.id]"
+                  :model-value="!!issueChecked[user.id]"
+                  @change="(val) => toggleIssueUser(user, Boolean(val))"
                 >
                   <span class="issue-user-name">{{ userLabel(user) }}</span>
                   <span class="issue-user-sub">{{ userSub(user) }}</span>
@@ -741,6 +806,9 @@ watch([recPage, recPageSize], () => void loadRecords());
                     ? "没有匹配的用户，换个关键词试试。"
                     : "暂无可选用户。"
                 }}
+              </p>
+              <p v-if="usersTotal > users.length" class="issue-user-hint">
+                当前显示前 {{ users.length }} 位（共 {{ usersTotal }} 位），可输入昵称或手机号精确搜索
               </p>
             </template></template
           >
@@ -957,6 +1025,18 @@ watch([recPage, recPageSize], () => void loadRecords());
 }
 .marketing-search :deep(.el-input) {
   flex: 1 1 280px;
+}
+.issue-selected-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 76px;
+  overflow-y: auto;
+}
+.issue-user-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted, #64748b);
 }
 .empty-hint {
   padding: 48px;

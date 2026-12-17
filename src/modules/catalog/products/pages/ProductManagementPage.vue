@@ -427,7 +427,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import * as XLSX from "xlsx";
 import { api } from "../../../../api";
 import ImageUploadField from "../../../../components/ImageUploadField.vue";
 import ProductImagesField from "../../../../components/ProductImagesField.vue";
@@ -583,6 +582,7 @@ async function exportProducts() {
             statusText(p.status),
           ],
     );
+    const XLSX = await import("xlsx");
     const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
     sheet["!cols"] = header.map((h) => ({
       wch: Math.max(10, h.length * 2 + 2),

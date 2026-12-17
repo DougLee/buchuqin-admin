@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import { ElMessage, ElMessageBox, type UploadFile } from "element-plus";
 import { api, uploadImage } from "../api";
 import { fenToYuan, yuanToFen } from "../utils/money";
@@ -10,13 +10,13 @@ import {
   hasPlatformPerm,
   switchableCampuses,
 } from "../session";
-import PrinterPage from "../modules/settings/printers/pages/PrinterPage.vue";
-import NightConfigPanel from "../modules/night/stores/pages/NightConfigPanel.vue";
-import WechatGroupPage from "../modules/settings/wechat-groups/pages/WechatGroupPage.vue";
-import HomeBannerPage from "../modules/marketing/banners/pages/HomeBannerPage.vue";
-import PayAdPage from "../modules/marketing/banners/pages/PayAdPage.vue";
-import WheelPage from "../modules/marketing/wheel/pages/WheelPage.vue";
 import type { CampusConfigBundle, DeliverySlotRow, NoticeRow } from "../types";
+
+const PrinterPage = defineAsyncComponent(() => import("../modules/settings/printers/pages/PrinterPage.vue"));
+const NightConfigPanel = defineAsyncComponent(() => import("../modules/night/stores/pages/NightConfigPanel.vue"));
+const HomeBannerPage = defineAsyncComponent(() => import("../modules/marketing/banners/pages/HomeBannerPage.vue"));
+const PayAdPage = defineAsyncComponent(() => import("../modules/marketing/banners/pages/PayAdPage.vue"));
+const WheelPage = defineAsyncComponent(() => import("../modules/marketing/wheel/pages/WheelPage.vue"));
 
 /**
  * 校区配置聚合页（IKHM1O 道哥 2026-09-21 定版全收）：
@@ -1213,9 +1213,6 @@ async function removeNotice(n: NoticeRow) {
           </ElCol>
         </ElRow>
       </ElCard>
-    </template>
-    <template v-else-if="activeTab === 'wechat-groups'">
-      <WechatGroupPage />
     </template>
     <template v-else-if="activeTab === 'banners'">
       <HomeBannerPage />

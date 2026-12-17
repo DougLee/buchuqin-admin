@@ -49,32 +49,42 @@ type CampusOpt = Pick<Campus, "id" | "name" | "shortName"> & {
 const campusOptions = ref<Array<CampusOpt>>([]);
 /** IKKRMP 组织化：组织列表（账号层级与校区分组过滤共用） */
 const orgOptions = ref<{ id: string; name: string; shortName?: string }[]>([]);
+const optionsLoaded = ref(false);
+let optionsPromise: Promise<void> | null = null;
 async function ensureOptions() {
-  try {
-    const [rolesRaw, campuses] = await Promise.all([
-      isSuper.value ? api.rbacRoles() : Promise.resolve([]),
-      api.adminCampuses("filter"),
-    ]);
-    // 超级管理员为系统内置唯一身份（道哥 2026-09-22）：授权下拉不显示、不可选
-    roleOptions.value = rolesRaw.filter((r) => r.code !== "super-admin");
-    campusOptions.value = campuses as typeof campusOptions.value;
-    if (
-      drawerOpen.value &&
-      form.value.orgLevel === "campus" &&
-      !campusFilterOrgId.value &&
-      selectedCampusIds.value.length
-    ) {
-      campusFilterOrgId.value = inferCampusOrganization(
-        selectedCampusIds.value,
-      );
+  if (optionsLoaded.value) return;
+  if (optionsPromise) return optionsPromise;
+  optionsPromise = (async () => {
+    try {
+      const [rolesRaw, campuses] = await Promise.all([
+        isSuper.value ? api.rbacRoles() : Promise.resolve([]),
+        api.adminCampuses("filter"),
+      ]);
+      // 超级管理员为系统内置唯一身份（道哥 2026-09-22）：授权下拉不显示、不可选
+      roleOptions.value = rolesRaw.filter((r) => r.code !== "super-admin");
+      campusOptions.value = campuses as typeof campusOptions.value;
+      if (
+        drawerOpen.value &&
+        form.value.orgLevel === "campus" &&
+        !campusFilterOrgId.value &&
+        selectedCampusIds.value.length
+      ) {
+        campusFilterOrgId.value = inferCampusOrganization(
+          selectedCampusIds.value,
+        );
+      }
+      optionsLoaded.value = true;
+      api
+        .organizations()
+        .then((list) => (orgOptions.value = list))
+        .catch(() => {});
+    } catch {
+      /* 表单打开时再兜底提示 */
+    } finally {
+      optionsPromise = null;
     }
-    api
-      .organizations()
-      .then((list) => (orgOptions.value = list))
-      .catch(() => {});
-  } catch {
-    /* 表单打开时再兜底提示 */
-  }
+  })();
+  return optionsPromise;
 }
 function orgLabel(id?: string | null): string {
   if (!id) return "—";
@@ -229,7 +239,7 @@ function openCreate() {
   selectedCampusIds.value = [];
   campusFilterOrgId.value = "";
   drawerOpen.value = true;
-  if (!roleOptions.value.length) void ensureOptions();
+  if (!optionsLoaded.value) void ensureOptions();
 }
 function openEdit(row: AdminAccount) {
   editingId.value = row.id;
@@ -254,7 +264,7 @@ function openEdit(row: AdminAccount) {
   campusFilterOrgId.value =
     row.organizationId ?? inferCampusOrganization(selectedCampusIds.value);
   drawerOpen.value = true;
-  if (!roleOptions.value.length) void ensureOptions();
+  if (!optionsLoaded.value) void ensureOptions();
 }
 function validateGrants(): string | null {
   if (selectedRoleCodes.value.length !== 1) return "请选择一个角色";

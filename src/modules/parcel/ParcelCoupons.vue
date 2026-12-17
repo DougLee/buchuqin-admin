@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import * as XLSX from "xlsx";
 import { api, fetchAllPages } from "../../api";
 import type { AdminUser } from "../../types";
 import { fmtDateTime } from "../../utils/datetime";
@@ -128,6 +127,7 @@ async function exportRecords() {
       r.orderNo ?? "",
       r.usedAt ? fmtDateTime(r.usedAt) : "",
     ]);
+    const XLSX = await import("xlsx");
     const sheet = XLSX.utils.aoa_to_sheet([header, ...body]);
     sheet["!cols"] = header.map(() => ({ wch: 18 }));
     const book = XLSX.utils.book_new();
@@ -151,12 +151,16 @@ const issueFloor = ref<number | null>(null);
 const issueRoomNos = ref("");
 const issueCountInput = ref<number | null>(1);
 const issueUsers = ref<AdminUser[]>([]);
-const issueUsersLoadedCampus = ref("");
+const issueUsersTotal = ref(0);
+const issueUsersLoaded = ref(false);
 const issueUsersLoading = ref(false);
 const issueUserSearch = ref("");
 const issueChecked = ref<Record<string, boolean>>({});
+const selectedUsersMap = ref<Record<string, AdminUser>>({});
 const issueError = ref("");
 const issuing = ref(false);
+let userSearchSeq = 0;
+let userSearchTimer: ReturnType<typeof setTimeout> | undefined;
 
 const buildings = computed(() =>
   config.value?.buildings?.length ? config.value.buildings : fallbackBuildings.value,
@@ -173,16 +177,20 @@ const issueRoomNoList = computed(() => [...new Set(issueTokenList(issueRoomNos.v
 const selectedUserIds = computed(() =>
   Object.keys(issueChecked.value).filter((id) => issueChecked.value[id]),
 );
-const issueUserFiltered = computed(() => {
-  const kw = issueUserSearch.value.trim();
-  if (!kw) return issueUsers.value;
-  return issueUsers.value.filter(
-    (u) =>
-      u.nickname.includes(kw) ||
-      (u.phone || u.phoneMasked || "").includes(kw) ||
-      u.id.includes(kw),
-  );
-});
+const selectedUsers = computed(() =>
+  selectedUserIds.value
+    .map((id) => selectedUsersMap.value[id])
+    .filter((u): u is AdminUser => Boolean(u)),
+);
+function toggleIssueUser(user: AdminUser, checked: boolean) {
+  if (checked) {
+    issueChecked.value[user.id] = true;
+    selectedUsersMap.value[user.id] = user;
+  } else {
+    delete issueChecked.value[user.id];
+    delete selectedUsersMap.value[user.id];
+  }
+}
 const issueReady = computed(() => {
   if (issueMode.value === "phones") return issuePhoneList.value.length > 0;
   if (issueMode.value === "rooms") return !!issueBuildingId.value;
@@ -280,21 +288,40 @@ function create() {
   open.value = true;
 }
 
-async function ensureIssueUsers() {
-  if (issueUsersLoading.value || issueUsersLoadedCampus.value === props.campus) return;
+async function searchIssueUsers(keywordText = issueUserSearch.value) {
+  const seq = ++userSearchSeq;
   issueUsersLoading.value = true;
   issueError.value = "";
   try {
-    issueUsers.value = await fetchAllPages((query) => api.adminUsers(query, true));
-    issueUsersLoadedCampus.value = props.campus;
+    const res = await api.adminUsers(
+      {
+        page: 1,
+        pageSize: 50,
+        keyword: keywordText.trim() || undefined,
+      },
+      true,
+    );
+    if (seq !== userSearchSeq) return;
+    issueUsers.value = res.items ?? [];
+    issueUsersTotal.value = res.total ?? issueUsers.value.length;
+    issueUsersLoaded.value = true;
+    for (const u of issueUsers.value) {
+      if (issueChecked.value[u.id]) selectedUsersMap.value[u.id] = u;
+    }
   } catch {
-    issueError.value = "用户列表加载失败，可改用「按手机号」或「按寝室」方式发放";
+    if (seq === userSearchSeq) {
+      issueError.value = "用户列表加载失败，可改用「按手机号」或「按寝室」方式发放";
+    }
   } finally {
-    issueUsersLoading.value = false;
+    if (seq === userSearchSeq) issueUsersLoading.value = false;
   }
 }
 
 function issue(item: Coupon) {
+  if (userSearchTimer) {
+    clearTimeout(userSearchTimer);
+    userSearchTimer = undefined;
+  }
   issueTarget.value = item;
   issueMode.value = "phones";
   issuePhones.value = "";
@@ -303,7 +330,11 @@ function issue(item: Coupon) {
   issueRoomNos.value = "";
   issueCountInput.value = 1;
   issueUserSearch.value = "";
+  issueUsers.value = [];
+  issueUsersTotal.value = 0;
+  issueUsersLoaded.value = false;
   issueChecked.value = {};
+  selectedUsersMap.value = {};
   issueError.value = "";
   issueOpen.value = true;
   if (!buildings.value.length) void loadConfig();
@@ -436,7 +467,25 @@ async function stop(item: Coupon) {
 
 watch(issueMode, (mode) => {
   issueError.value = "";
-  if (mode === "users" && issueOpen.value) void ensureIssueUsers();
+  if (mode === "users" && issueOpen.value && !issueUsersLoaded.value) {
+    void searchIssueUsers(issueUserSearch.value);
+  }
+});
+watch(issueUserSearch, (val) => {
+  if (!issueOpen.value || issueMode.value !== "users") return;
+  if (userSearchTimer) clearTimeout(userSearchTimer);
+  userSearchTimer = setTimeout(() => {
+    void searchIssueUsers(val);
+  }, 300);
+});
+watch(issueOpen, (isOpen) => {
+  if (!isOpen && userSearchTimer) {
+    clearTimeout(userSearchTimer);
+    userSearchTimer = undefined;
+  }
+});
+onBeforeUnmount(() => {
+  if (userSearchTimer) clearTimeout(userSearchTimer);
 });
 watch([recPage, recPageSize], () => {
   if (recordsOpen.value) void loadRecords();
@@ -445,8 +494,12 @@ watch(pageSize, () => (page.value = 1));
 watch(
   () => props.campus,
   () => {
-    issueUsersLoadedCampus.value = "";
+    userSearchSeq++;
+    issueUsersLoaded.value = false;
     issueUsers.value = [];
+    issueUsersTotal.value = 0;
+    issueChecked.value = {};
+    selectedUsersMap.value = {};
     fallbackBuildings.value = [];
     recordsOpen.value = false;
     page.value = 1;
@@ -673,15 +726,27 @@ watch([page, pageSize], load);
             v-model="issueUserSearch"
             clearable
             aria-label="搜索用户"
-            placeholder="搜索昵称 / 手机号"
+            placeholder="输入昵称 / 手机号搜索用户"
           />
+          <div v-if="selectedUsers.length" class="issue-selected-tags">
+            <ElTag
+              v-for="user in selectedUsers"
+              :key="user.id"
+              size="small"
+              closable
+              @close="toggleIssueUser(user, false)"
+            >
+              {{ user.nickname || user.id }}
+            </ElTag>
+          </div>
           <p v-if="issueUsersLoading" class="issue-empty">正在加载用户列表…</p>
           <template v-else>
-            <div v-if="issueUserFiltered.length" class="issue-user-list">
+            <div v-if="issueUsers.length" class="issue-user-list">
               <ElCheckbox
-                v-for="user in issueUserFiltered"
+                v-for="user in issueUsers"
                 :key="user.id"
-                v-model="issueChecked[user.id]"
+                :model-value="!!issueChecked[user.id]"
+                @change="(val) => toggleIssueUser(user, Boolean(val))"
               >
                 <span class="issue-user-name">{{ user.nickname || user.id }}</span>
                 <span class="issue-user-sub">{{ user.phone || user.phoneMasked || user.id }}</span>
@@ -689,6 +754,9 @@ watch([page, pageSize], load);
             </div>
             <p v-else class="issue-empty">
               {{ issueUserSearch ? "没有匹配的用户，换个关键词试试。" : "暂无可选用户。" }}
+            </p>
+            <p v-if="issueUsersTotal > issueUsers.length" class="issue-user-hint">
+              当前显示前 {{ issueUsers.length }} 位（共 {{ issueUsersTotal }} 位），可输入昵称或手机号精确搜索
             </p>
           </template>
         </template>
@@ -999,6 +1067,18 @@ watch([page, pageSize], load);
   text-align: center;
   color: var(--muted, #64748b);
   font-size: 12px;
+}
+.issue-selected-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 76px;
+  overflow-y: auto;
+}
+.issue-user-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted, #64748b);
 }
 .issue-error {
   margin: 10px 0 0;

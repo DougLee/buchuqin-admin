@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import * as XLSX from "xlsx";
 import { api } from "../api";
 import { accountOrgLevel, hasPerm } from "../session";
 import type { Campus, PurchaseRecordRow, RestockOrder } from "../types";
@@ -303,6 +302,7 @@ async function exportLedger() {
       row.createdByName || "",
       fmtDateTime(row.createdAt),
     ]);
+    const XLSX = await import("xlsx");
     const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
     sheet["!cols"] = header.map((h) => ({ wch: Math.max(10, h.length * 2 + 2) }));
     const book = XLSX.utils.book_new();

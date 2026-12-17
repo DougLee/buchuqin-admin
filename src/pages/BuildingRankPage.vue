@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import * as XLSX from "xlsx";
 import { api } from "../api";
 import type { BuildingRankItem } from "../types";
 import { fenToYuan } from "../utils/money";
@@ -78,20 +77,30 @@ onMounted(() => {
 });
 
 /* 导出 xlsx：端点一次回全量楼栋，直接导当前查询结果（SheetJS aoa，列宽自适应） */
-function exportRank() {
+const exporting = ref(false);
+async function exportRank() {
+  if (exporting.value) return;
   if (!items.value.length) return ElMessage.warning("暂无数据可导出");
-  const header = ["排名", "楼栋", "订单数", "销售额（元）"];
-  const rows = items.value.map((b, i) => [
-    i + 1,
-    b.buildingName,
-    b.orders,
-    Number(fenToYuan(b.salesTotal)) || 0,
-  ]);
-  const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
-  sheet["!cols"] = header.map(() => ({ wch: 16 }));
-  const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, sheet, "楼栋经营榜");
-  XLSX.writeFile(book, `楼栋经营榜-${startDate.value}_${endDate.value}.xlsx`);
+  exporting.value = true;
+  try {
+    const XLSX = await import("xlsx");
+    const header = ["排名", "楼栋", "订单数", "销售额（元）"];
+    const rows = items.value.map((b, i) => [
+      i + 1,
+      b.buildingName,
+      b.orders,
+      Number(fenToYuan(b.salesTotal)) || 0,
+    ]);
+    const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
+    sheet["!cols"] = header.map(() => ({ wch: 16 }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, "楼栋经营榜");
+    XLSX.writeFile(book, `楼栋经营榜-${startDate.value}_${endDate.value}.xlsx`);
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : "导出失败");
+  } finally {
+    exporting.value = false;
+  }
 }
 </script>
 <template>
@@ -100,7 +109,7 @@ function exportRank() {
     eyebrow="BUILDING RANK"
     description="楼栋粒度订单数与销售额排行（按销售额降序，含全部楼栋）——楼栋经营复盘的完整数据入口。"
     ><template #actions
-      ><ElButton :disabled="!items.length" @click="exportRank"
+      ><ElButton :disabled="!items.length" :loading="exporting" @click="exportRank"
         >导出</ElButton
       ></template
     >

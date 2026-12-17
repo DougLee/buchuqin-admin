@@ -1,13 +1,15 @@
 import { watch } from "vue";
 import { createRouter, createWebHashHistory } from "vue-router";
-import Login from "./pages/Login.vue";
-import HelpCenter from "./pages/HelpCenterPage.vue";
-import Changelog from "./pages/ChangelogPage.vue";
-import AccessPage from "./pages/AccessPage.vue";
-import FramePage from "./pages/FramePage.vue";
 import { views, superViews } from "./view-catalog";
 import { NightStoreDetailPage } from "./modules/night";
 import { menuTree, sessionUser, loadRbac, isSuper, rbacLoaded } from "./session";
+
+const Login = () => import("./pages/Login.vue");
+const HelpCenter = () => import("./pages/HelpCenterPage.vue");
+const Changelog = () => import("./pages/ChangelogPage.vue");
+const AccessPage = () => import("./pages/AccessPage.vue");
+const FramePage = () => import("./pages/FramePage.vue");
+
 export const router = createRouter({ history: createWebHashHistory(), routes: [
   { path: '/login', name: 'login', component: Login },
   { path: '/access-denied', name: 'access-denied', component: AccessPage },

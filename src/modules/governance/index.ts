@@ -1,3 +1,3 @@
-import AuditLogPage from "./audit/pages/AuditLogPage.vue";
-
-export const governanceViews = { audit: AuditLogPage };
+export const governanceViews = {
+  audit: () => import("./audit/pages/AuditLogPage.vue"),
+};

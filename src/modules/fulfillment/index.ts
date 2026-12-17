@@ -1,7 +1,4 @@
-import OrderListPage from "./orders/pages/OrderListPage.vue";
-import PickingPage from "./picking/pages/PickingPage.vue";
-
 export const fulfillmentViews = {
-  orders: OrderListPage,
-  "warehouse-orders": PickingPage,
+  orders: () => import("./orders/pages/OrderListPage.vue"),
+  "warehouse-orders": () => import("./picking/pages/PickingPage.vue"),
 };

@@ -419,9 +419,19 @@ function pushDesktopNotification(title: string, body: string, path: string) {
     n.close();
   };
 }
-async function pollNewOrders() {
+const ORDER_POLL_INTERVAL_MS = 30_000;
+const PERMISSION_POLL_INTERVAL_MS = 60_000;
+const FOREGROUND_REFRESH_COOLDOWN_MS = 10_000;
+let lastOrderPollAt = 0;
+let lastPermissionRefreshAt = 0;
+
+async function pollNewOrders(force = false) {
+  if (document.hidden) return;
   if (!notifyOn.value || !canSee("orders") || !localStorage.getItem("adminToken"))
     return;
+  const now = Date.now();
+  if (!force && now - lastOrderPollAt < FOREGROUND_REFRESH_COOLDOWN_MS) return;
+  lastOrderPollAt = now;
   try {
     const d = await api.newOrderWatch();
     if (orderWatermark === null) {
@@ -514,22 +524,68 @@ async function pollNewOrders() {
     /* 轮询失败静默（登录过期由 request 层统一处理） */
   }
 }
-onMounted(pollNewOrders);
-const orderPollingTimer = setInterval(pollNewOrders, 30_000);
-onBeforeUnmount(() => clearInterval(orderPollingTimer));
+let orderPollingTimer: ReturnType<typeof setInterval> | undefined;
 function dismissNotify(key: string) {
   notifyCards.value = notifyCards.value.filter((c) => c.key !== key);
 }
 // Refresh permission changes made in another session; never trust cached menus indefinitely.
 let permissionTimer: ReturnType<typeof setInterval> | undefined;
-const refreshPermissions = () => { if (sessionUser.value && !isLogin.value) void loadRbac(); };
+const refreshPermissions = (force = false) => {
+  if (document.hidden || !sessionUser.value || isLogin.value) return;
+  const now = Date.now();
+  if (!force && now - lastPermissionRefreshAt < FOREGROUND_REFRESH_COOLDOWN_MS) return;
+  lastPermissionRefreshAt = now;
+  void loadRbac();
+};
+function stopBackgroundTimers() {
+  if (orderPollingTimer) {
+    clearInterval(orderPollingTimer);
+    orderPollingTimer = undefined;
+  }
+  if (permissionTimer) {
+    clearInterval(permissionTimer);
+    permissionTimer = undefined;
+  }
+}
+function startBackgroundTimers() {
+  if (document.hidden) return;
+  if (!orderPollingTimer) {
+    orderPollingTimer = setInterval(() => void pollNewOrders(), ORDER_POLL_INTERVAL_MS);
+  }
+  if (!permissionTimer) {
+    permissionTimer = setInterval(() => refreshPermissions(), PERMISSION_POLL_INTERVAL_MS);
+  }
+}
+function onVisibilityChange() {
+  if (document.hidden) {
+    stopBackgroundTimers();
+  } else {
+    startBackgroundTimers();
+    refreshPermissions();
+    void pollNewOrders();
+  }
+}
+function onWindowFocus() {
+  if (document.hidden) return;
+  refreshPermissions();
+}
 onMounted(() => {
-  permissionTimer = setInterval(refreshPermissions, 15000);
-  window.addEventListener('focus', refreshPermissions);
+  lastPermissionRefreshAt = Date.now();
+  if (!document.hidden) {
+    void pollNewOrders(true);
+    startBackgroundTimers();
+  }
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener("focus", onWindowFocus);
 });
 onBeforeUnmount(() => {
-  if (permissionTimer) clearInterval(permissionTimer);
-  window.removeEventListener('focus', refreshPermissions);
+  stopBackgroundTimers();
+  if (titleBlinkTimer) {
+    clearInterval(titleBlinkTimer);
+    titleBlinkTimer = undefined;
+  }
+  document.removeEventListener("visibilitychange", onVisibilityChange);
+  window.removeEventListener("focus", onWindowFocus);
 });
 </script>
 <template>
