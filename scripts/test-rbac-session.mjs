@@ -7,7 +7,7 @@ import { File } from 'node:buffer';
 const require = createRequire(import.meta.url);
 const { build } = require(require.resolve('esbuild', { paths: [dirname(require.resolve('vite'))] }));
 const result = await build({
-  stdin: { contents: 'export * from "./src/api.ts"; export * from "./src/session.ts";', resolveDir: resolve('.') },
+  stdin: { contents: 'export * from "./src/api"; export * from "./src/session.ts";', resolveDir: resolve('.') },
   bundle: true, platform: 'node', format: 'esm', write: false,
 });
 const storage = new Map();
