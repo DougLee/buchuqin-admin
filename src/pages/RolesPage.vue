@@ -5,6 +5,7 @@ import { useRouter } from "vue-router";
 import { api } from "../api";
 import { canWrite, loadRbac, menuPath } from "../session";
 import type { RbacMenuRow, RbacRole } from "../types";
+import { notify } from "../utils/feedback";
 
 /**
  * 角色管理（RBAC 蛋词体系，2026-09-19，对齐 cool-admin）：
@@ -15,17 +16,6 @@ import type { RbacMenuRow, RbacRole } from "../types";
  * - 菜单管理入口在页头（无侧栏行，守卫同 canWrite('rbac-roles')）。
  */
 const router = useRouter();
-const toast = ref("");
-const toastError = ref(false);
-/** 删除确认弹窗目标角色（IKKRNC 道哥：弃两击改统一弹窗） */
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
-function notify(msg: string, error = false) {
-  toast.value = msg;
-  toastError.value = error;
-  if (toastTimer) clearTimeout(toastTimer);
-  // 错误提示停留 4.2s
-  toastTimer = setTimeout(() => (toast.value = ""), error ? 4200 : 2600);
-}
 
 const rows = ref<RbacRole[]>([]);
 /** 菜单全量树扁平行（含按钮行与 perms 串；parentId 为行 id）。 */
@@ -294,10 +284,6 @@ async function removeRow(role: RbacRole) {
           ＋ 新建角色
         </button>
       </div>
-    </div>
-
-    <div v-if="toast" class="toast" :class="{ error: toastError }" role="status">
-      {{ toast }}
     </div>
 
     <div class="data-panel">

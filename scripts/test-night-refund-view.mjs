@@ -90,6 +90,7 @@ function setupPage({ api, elementPlus = {}, globals = {} }) {
     '../refund-view': view,
     '../../night-shared': shared,
     '../../../../utils/money': { fenToYuan: value => (value / 100).toFixed(2) },
+    '../../../../utils/feedback': { notify: (message, type = 'success') => elementPlus.ElMessage?.({ message, type: typeof type === 'boolean' ? (type ? 'error' : 'success') : type }) },
     '../../../../session': { effectiveCampusId: vue.ref('campus'), hasPerm: () => true },
     '../../../../api': { api },
     'element-plus': elementPlus,

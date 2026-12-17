@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessageBox } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api } from "../../../../api";
 import {
   isSuper,
@@ -146,9 +147,6 @@ async function enrollNight(row: CampusRow) {
 const isPlatformAccount = computed(() => accountOrgLevel.value === "platform");
 function asCampus(row: unknown) {
   return row as CampusRow;
-}
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
 }
 function orgName(id: string | null | undefined) {
   return organizations.value.find((o) => o.id === id)?.name || "—";

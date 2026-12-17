@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import ImageUploadField from "../../../../components/ImageUploadField.vue";
 import {
   effectiveCampusId,
@@ -19,8 +19,6 @@ const {
   error: loadError,
   load,
 } = useAsyncCollection(categoryApi.list);
-const notify = (message: string, error = false) =>
-  ElMessage({ message, type: error ? "error" : "success", showClose: true });
 const keyword = ref("");
 const page = ref(1),
   pageSize = ref(20);

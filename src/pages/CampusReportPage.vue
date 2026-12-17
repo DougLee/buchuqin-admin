@@ -88,9 +88,9 @@ async function loadBuildings() {
       pageSize: 100,
       campusId: operationalCampusId.value,
     });
-    buildings.value = (Array.isArray(list) ? list : (list as any).items ?? []).filter(
-      (b: Building) => b.status === "active",
-    );
+    buildings.value = (
+      Array.isArray(list) ? list : (list as { items?: Building[] }).items ?? []
+    ).filter((b: Building) => b.status === "active");
   } catch (e) {
     buildingsError.value = e instanceof Error ? e.message : "楼栋列表加载失败";
   } finally {
@@ -235,11 +235,6 @@ function rawRateText(row: CampusDailyRow) {
 
 <style scoped>
 /* 页面壳/表格/骨架走全局（与总部日报同源）；scoped 只留日报排版 */
-.load-error {
-  padding: 0 0 14px;
-  font-size: 13px;
-  color: #b33a3a;
-}
 .report-filter {
   gap: 8px;
   align-items: center;

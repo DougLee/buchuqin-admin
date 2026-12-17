@@ -1,66 +1,48 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { ref } from "vue";
 import { api } from "../../../../api";
-import {
-  effectiveCampusId,
-  hasPerm,
-} from "../../../../session";
+import { usePagedList } from "../../../../composables/usePagedList";
+import { effectiveCampusId, hasPerm } from "../../../../session";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import type { AdminUser, UserOrderRow, UserStats } from "../../../../types";
 import { fmtDateTime } from "../../../../utils/datetime";
+import { notify } from "../../../../utils/feedback";
 import { fenToYuan } from "../../../../utils/money";
-const rows = ref<AdminUser[]>([]),
-  orders = ref<UserOrderRow[]>([]),
+
+const orders = ref<UserOrderRow[]>([]),
   stats = ref<UserStats | null>(null),
-  loading = ref(false),
   detailOpen = ref(false),
   selected = ref<AdminUser | null>(null),
-  revealedPhone = ref(""),
-  page = ref(1),
-  pageSize = ref(20),
-  total = ref(0),
-  keyword = ref("");
-let timer: number | undefined,
-  generation = 0;
+  revealedPhone = ref("");
 const campusId = effectiveCampusId;
+
+const { rows, page, pageSize, total, loading, keyword, load } =
+  usePagedList<AdminUser>({
+    watchSources: [campusId],
+    resetPageOnWatch: false,
+    errorMessage: "用户加载失败",
+    fetcher: async (q) => {
+      if (!campusId.value) {
+        stats.value = null;
+        return null;
+      }
+      const [result, summary] = await Promise.all([
+        api.adminUsers({
+          page: q.page,
+          pageSize: q.pageSize,
+          keyword: q.keyword,
+          campusId: campusId.value,
+        }),
+        api.userStats(campusId.value),
+      ]);
+      stats.value = summary;
+      return result;
+    },
+  });
+
 function asUser(row: unknown) {
   return row as AdminUser;
-}
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
-async function load() {
-  if (!campusId.value) {
-    generation++;
-    rows.value = [];
-    total.value = 0;
-    stats.value = null;
-    return;
-  }
-  const request = ++generation;
-  loading.value = true;
-  try {
-    const [result, summary] = await Promise.all([
-      api.adminUsers({
-        page: page.value,
-        pageSize: pageSize.value,
-        keyword: keyword.value.trim() || undefined,
-        campusId: campusId.value,
-      }),
-      api.userStats(campusId.value),
-    ]);
-    if (request === generation) {
-      rows.value = result.items;
-      total.value = result.total;
-      stats.value = summary;
-    }
-  } catch (error) {
-    notify(error instanceof Error ? error.message : "用户加载失败", "error");
-  } finally {
-    if (request === generation) loading.value = false;
-  }
 }
 async function openDetail(row: AdminUser) {
   selected.value = row;
@@ -84,15 +66,6 @@ async function reveal() {
     notify(error instanceof Error ? error.message : "手机号查看失败", "error");
   }
 }
-watch([page, pageSize, campusId], load);
-watch(keyword, () => {
-  if (timer) clearTimeout(timer);
-  timer = window.setTimeout(() => {
-    page.value = 1;
-    void load();
-  }, 280);
-});
-onMounted(load);
 </script>
 <template>
   <AdminPageShell

@@ -236,11 +236,6 @@ watch(operationalCampusId, () => void loadBuildings());
     width: 100%;
   }
 }
-.load-error {
-  padding: 0 0 14px;
-  font-size: 13px;
-  color: #b33a3a;
-}
 .floor-tabs {
   display: flex;
   gap: 8px;

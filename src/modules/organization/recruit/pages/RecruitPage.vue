@@ -1,26 +1,44 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { computed, reactive, ref } from "vue";
+import { ElMessageBox } from "element-plus";
 import { api } from "../../../../api";
 import IdCardImagesField from "../../../../components/IdCardImagesField.vue";
+import { usePagedList } from "../../../../composables/usePagedList";
 import { RECRUIT_STATUS_LABEL } from "../../../../dicts/staff";
 import { RECRUIT_STATUS_TABS } from "../../../../dicts/status-tab";
 import { effectiveCampusId, hasPerm } from "../../../../session";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import type { RecruitIdcard, RecruitingApplication } from "../../../../types";
-const rows = ref<RecruitingApplication[]>([]),
-  loading = ref(false),
-  detailOpen = ref(false),
+import { confirmAction, notify } from "../../../../utils/feedback";
+
+const detailOpen = ref(false),
   docsOpen = ref(false),
   saving = ref(false),
   selected = ref<RecruitingApplication | null>(null),
-  docs = ref<RecruitIdcard | null>(null);
-const page = ref(1),
-  pageSize = ref(20),
-  total = ref(0),
-  keyword = ref(""),
+  docs = ref<RecruitIdcard | null>(null),
   status = ref("all");
+
+const { rows, page, pageSize, total, loading, keyword, load } =
+  usePagedList<RecruitingApplication>({
+    keywordDebounceMs: 0,
+    watchSources: [status, effectiveCampusId],
+    resetPageOnWatch: false,
+    errorMessage: "报名加载失败",
+    fetcher: async (q) => {
+      if (!effectiveCampusId.value) return null;
+      return api.recruitApplications(
+        {
+          page: q.page,
+          pageSize: q.pageSize,
+          keyword: q.keyword,
+          campusId: effectiveCampusId.value,
+        },
+        status.value === "all" ? undefined : status.value,
+      );
+    },
+  });
+
 const form = reactive({
   idCardNo: "",
   idCardImages: [] as string[],
@@ -39,36 +57,8 @@ const P = {
   interview: "POST /admin/recruit-applications/:id/transition",
   reject: "POST /admin/recruit-applications/:id/reject",
 };
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
 function asRow(row: unknown) {
   return row as RecruitingApplication;
-}
-async function load() {
-  if (!effectiveCampusId.value) {
-    rows.value = [];
-    total.value = 0;
-    return;
-  }
-  loading.value = true;
-  try {
-    const r = await api.recruitApplications(
-      {
-        page: page.value,
-        pageSize: pageSize.value,
-        keyword: keyword.value.trim() || undefined,
-        campusId: effectiveCampusId.value,
-      },
-      status.value === "all" ? undefined : status.value,
-    );
-    rows.value = r.items;
-    total.value = r.total;
-  } catch (e) {
-    notify(e instanceof Error ? e.message : "报名加载失败", "error");
-  } finally {
-    loading.value = false;
-  }
 }
 function inspect(row: RecruitingApplication) {
   selected.value = row;
@@ -121,19 +111,15 @@ async function transition() {
 }
 async function approve() {
   if (!selected.value) return;
+  if (!(await confirmAction("通过后将立即创建实习楼长账号，确认继续？", "审批通过")))
+    return;
   try {
-    await ElMessageBox.confirm(
-      "通过后将立即创建实习楼长账号，确认继续？",
-      "审批通过",
-      { type: "warning" },
-    );
     const r = await api.approveRecruit(selected.value.id);
     selected.value = r.application;
     notify(`已创建实习楼长：${r.staff.staffNo}`);
     await load();
   } catch (e) {
-    if (e !== "cancel" && e !== "close")
-      notify(e instanceof Error ? e.message : "操作失败", "error");
+    notify(e instanceof Error ? e.message : "操作失败", "error");
   }
 }
 async function reject() {
@@ -158,8 +144,6 @@ async function reject() {
       notify(e instanceof Error ? e.message : "操作失败", "error");
   }
 }
-watch([page, pageSize, status, effectiveCampusId], load);
-onMounted(load);
 </script>
 <template>
   <AdminPageShell
@@ -346,11 +330,6 @@ onMounted(load);
 }
 .organization-search .el-button {
   justify-self: start;
-}
-.empty-hint {
-  padding: 48px;
-  text-align: center;
-  color: var(--muted);
 }
 .actions {
   display: flex;

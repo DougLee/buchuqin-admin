@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
 import { api } from "../api";
 import type { BuildingRankItem } from "../types";
+import { exportXlsx } from "../utils/exportXlsx";
+import { notify } from "../utils/feedback";
 import { fenToYuan } from "../utils/money";
 import { accountOrgLevel, effectiveCampusId } from "../session";
 import { fetchOperationalCampuses, type CampusOption } from "../dicts";
@@ -46,9 +47,9 @@ endDate.value = localDate(now);
 
 async function load() {
   if (!startDate.value || !endDate.value)
-    return ElMessage.warning("请选择完整的起止日期");
+    return notify("请选择完整的起止日期", "warning");
   if (startDate.value > endDate.value)
-    return ElMessage.warning("开始日期不能晚于结束日期");
+    return notify("开始日期不能晚于结束日期", "warning");
   loading.value = true;
   error.value = "";
   try {
@@ -60,7 +61,7 @@ async function load() {
     items.value = Array.isArray(res?.items) ? res.items : [];
   } catch (e) {
     error.value = e instanceof Error ? e.message : "加载失败";
-    ElMessage.error(error.value);
+    notify(error.value, "error");
   } finally {
     loading.value = false;
   }
@@ -80,10 +81,9 @@ onMounted(() => {
 const exporting = ref(false);
 async function exportRank() {
   if (exporting.value) return;
-  if (!items.value.length) return ElMessage.warning("暂无数据可导出");
+  if (!items.value.length) return notify("暂无数据可导出", "warning");
   exporting.value = true;
   try {
-    const XLSX = await import("xlsx");
     const header = ["排名", "楼栋", "订单数", "销售额（元）"];
     const rows = items.value.map((b, i) => [
       i + 1,
@@ -91,13 +91,14 @@ async function exportRank() {
       b.orders,
       Number(fenToYuan(b.salesTotal)) || 0,
     ]);
-    const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
-    sheet["!cols"] = header.map(() => ({ wch: 16 }));
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, "楼栋经营榜");
-    XLSX.writeFile(book, `楼栋经营榜-${startDate.value}_${endDate.value}.xlsx`);
+    await exportXlsx({
+      headers: header,
+      rows,
+      sheetName: "楼栋经营榜",
+      fileName: `楼栋经营榜-${startDate.value}_${endDate.value}.xlsx`,
+    });
   } catch (e) {
-    ElMessage.error(e instanceof Error ? e.message : "导出失败");
+    notify(e instanceof Error ? e.message : "导出失败", "error");
   } finally {
     exporting.value = false;
   }

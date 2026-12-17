@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessageBox } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api, fetchAllPages } from "../../../../api";
 import { ROLE_OPTIONS, STAFF_STATUS_LABEL } from "../../../../dicts/staff";
 import { STAFF_STATUS_TABS } from "../../../../dicts/status-tab";
@@ -92,9 +93,6 @@ function beginReassignment() {
   changeBuilding();
 }
 let listGeneration = 0;
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
 function asStaff(row: unknown) {
   return row as Staff;
 }

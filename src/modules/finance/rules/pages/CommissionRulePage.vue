@@ -1,21 +1,39 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { reactive, ref } from "vue";
 import { api } from "../../../../api";
+import { usePagedList } from "../../../../composables/usePagedList";
 import { effectiveCampusId, hasPerm } from "../../../../session";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import type { Building, CommissionRule } from "../../../../types";
-import { fenToYuan, yuanToFen } from "../../../../utils/money";
 import { fmtDateTime } from "../../../../utils/datetime";
-const rows = ref<CommissionRule[]>([]),
-  buildings = ref<Building[]>([]),
-  loading = ref(false),
+import { notify } from "../../../../utils/feedback";
+import { fenToYuan, yuanToFen } from "../../../../utils/money";
+
+const buildings = ref<Building[]>([]),
   saving = ref(false),
-  open = ref(false),
-  page = ref(1),
-  pageSize = ref(20),
-  total = ref(0);
+  open = ref(false);
+
+const { rows, page, pageSize, total, loading, load } =
+  usePagedList<CommissionRule>({
+    keywordDebounceMs: 0,
+    watchSources: [effectiveCampusId],
+    resetPageOnWatch: false,
+    errorMessage: "提成规则加载失败",
+    fetcher: async (q) => {
+      const [result, b] = await Promise.all([
+        api.commissionRules({
+          page: q.page,
+          pageSize: q.pageSize,
+          campusId: effectiveCampusId.value || undefined,
+        }),
+        api.buildings({ page: 1, pageSize: 1000 }),
+      ]);
+      buildings.value = b.items;
+      return result;
+    },
+  });
+
 const form = reactive({
   buildingId: "",
   floor: undefined as number | undefined,
@@ -27,34 +45,8 @@ const form = reactive({
 function asRule(row: unknown) {
   return row as CommissionRule;
 }
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
 function buildingName(id: string | null) {
   return buildings.value.find((b) => b.id === id)?.name || "*";
-}
-async function load() {
-  loading.value = true;
-  try {
-    const [result, b] = await Promise.all([
-      api.commissionRules({
-        page: page.value,
-        pageSize: pageSize.value,
-        campusId: effectiveCampusId.value || undefined,
-      }),
-      api.buildings({ page: 1, pageSize: 1000 }),
-    ]);
-    rows.value = result.items;
-    total.value = result.total;
-    buildings.value = b.items;
-  } catch (error) {
-    notify(
-      error instanceof Error ? error.message : "提成规则加载失败",
-      "error",
-    );
-  } finally {
-    loading.value = false;
-  }
 }
 function create() {
   Object.assign(form, {
@@ -110,8 +102,6 @@ async function toggle(row: CommissionRule) {
     notify(error instanceof Error ? error.message : "操作失败", "error");
   }
 }
-watch([page, pageSize, effectiveCampusId], load);
-onMounted(load);
 </script>
 <template>
   <AdminPageShell

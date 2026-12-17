@@ -19,6 +19,7 @@ function setup(withForm = false, mocks = {}) {
     } };
     if (name.endsWith('/money')) return { fenToYuan: n => n / 100, yuanToFen: n => Math.round(n * 100) };
     if (name.endsWith('/session')) return { effectiveCampusId: campus, hasPerm: mocks.hasPerm ?? (() => true) };
+    if (name.endsWith('/feedback')) return { notify: (message, type = 'success') => notices.push({ message, type: typeof type === 'boolean' ? (type ? 'error' : 'success') : type }) };
     if (name === 'element-plus') return { ElMessage: value => notices.push(value), ElMessageBox: { confirm: mocks.confirm } };
     return {};
   } });

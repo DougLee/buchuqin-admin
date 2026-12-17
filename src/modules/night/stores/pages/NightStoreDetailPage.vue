@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessageBox } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { useRoute, useRouter } from "vue-router";
 import { api, fetchAllPages } from "../../../../api";
 import { canAssignNightStore } from "../../../organization/staff/duties";
@@ -42,10 +43,6 @@ let loadGeneration = 0;
 const initialTab = String(route.query.tab || 'basic');
 const activeTab = ref(['basic', 'products', 'deposit', 'commission', 'stock', 'liquidation'].includes(initialTab) ? initialTab : 'basic');
 const canWrite = computed(() => hasPerm("PATCH /admin/night/stores/:id"));
-
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
 
 /** ElTable 作用域槽 row 兜底断言（同 CouponPage asCoupon 模式）。 */
 function asStoreProduct(row: unknown) {

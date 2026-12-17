@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onActivated, onDeactivated, onMounted, reactive, ref, watch } from "vue";
 import NightLoadError from '../../NightLoadError.vue';
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessageBox } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api, fetchAllPages } from "../../../../api";
 import { effectiveCampusId, hasPerm } from "../../../../session";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
@@ -49,10 +50,6 @@ const stores = ref<NightStoreRow[]>([]);
 let listGeneration = 0;
 let storesGeneration = 0;
 let detailGeneration = 0;
-
-function notify(message: string, type: "success" | "error" | "warning" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
 
 /** ElTable 作用域槽 row 兜底断言（同 CouponPage asCoupon 模式）。 */
 function asOrder(row: unknown) {
@@ -665,11 +662,6 @@ onMounted(() => {
   </AdminPageShell>
 </template>
 <style scoped>
-.empty-hint {
-  padding: 48px;
-  text-align: center;
-  color: var(--muted);
-}
 .order-tabs {
   flex: 1 1 100%;
 }
@@ -685,19 +677,11 @@ onMounted(() => {
 .order-filters :deep(.el-date-editor) {
   width: 220px;
 }
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-}
 .item-summary {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--muted);
-  font-size: 12px;
-}
-.muted {
   color: var(--muted);
   font-size: 12px;
 }

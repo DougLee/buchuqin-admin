@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import NightLoadError from '../../NightLoadError.vue';
-import { ElMessage } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { useRouter } from "vue-router";
 import { api, fetchAllPages } from "../../../../api";
 import {
@@ -44,10 +44,6 @@ const total = ref(0);
 const status = ref("");
 
 const catalogPanel = ref<InstanceType<typeof NightCatalogPanel> | null>(null);
-
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
 
 /** ElTable 作用域槽 row 兜底断言（同 CouponPage asCoupon 模式）。 */
 function asStore(row: unknown) {
@@ -366,11 +362,6 @@ onMounted(load);
   </AdminPageShell>
 </template>
 <style scoped>
-.empty-hint {
-  padding: 48px;
-  text-align: center;
-  color: var(--muted);
-}
 .night-tabs {
   display: flex;
   flex-wrap: nowrap;
@@ -397,10 +388,6 @@ onMounted(load);
   background: #07883b;
   border-color: #07883b;
   color: #fff;
-}
-.muted {
-  color: var(--muted);
-  font-size: 12px;
 }
 .admin-filter-panel :deep(.el-segmented) {
   --el-border-radius-base: 8px;

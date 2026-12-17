@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api } from "../../../../api";
 import { PICKING_STATUS_TABS } from "../../../../dicts";
 import {
@@ -40,9 +40,6 @@ const complete = computed(
 );
 function asOrder(row: unknown) {
   return row as Order;
-}
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
 }
 function items(order: Order) {
   return (

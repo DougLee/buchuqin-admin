@@ -1,29 +1,47 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { computed, reactive, ref, watch } from "vue";
 import { api } from "../../../../api";
+import ProductPickerField from "../../../../components/ProductPickerField.vue";
+import { usePagedList } from "../../../../composables/usePagedList";
 import { PROMOTION_STATE_TABS } from "../../../../dicts/status-tab";
 import { nightEnabled, effectiveCampusId, hasPerm } from "../../../../session";
-import ProductPickerField from "../../../../components/ProductPickerField.vue";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import type { ProductPickerItem, Promotion } from "../../../../types";
 import { fmtDateTime } from "../../../../utils/datetime";
+import { notify } from "../../../../utils/feedback";
 import { fenToYuan, yuanToFen } from "../../../../utils/money";
-const rows = ref<Promotion[]>([]),
-  products = ref<ProductPickerItem[]>([]),
+
+const products = ref<ProductPickerItem[]>([]),
   productsLoading = ref(false),
-  loading = ref(false),
   saving = ref(false),
   open = ref(false),
   editing = ref<Promotion | null>(null),
-  page = ref(1),
-  pageSize = ref(20),
-  total = ref(0),
-  keyword = ref(""),
   state = ref("all");
 const businessType = ref<"day" | "night">("day");
-let loadGeneration = 0, candidateGeneration = 0;
+let candidateGeneration = 0;
+
+const { rows, page, pageSize, total, loading, keyword, load } =
+  usePagedList<Promotion>({
+    keywordDebounceMs: 0,
+    watchSources: [state, effectiveCampusId],
+    resetPageOnWatch: false,
+    errorMessage: "活动加载失败",
+    fetcher: async (q) => {
+      if (!effectiveCampusId.value) return null;
+      return api.promotions(
+        {
+          page: q.page,
+          pageSize: q.pageSize,
+          keyword: q.keyword,
+          campusId: effectiveCampusId.value,
+        },
+        state.value === "all" ? undefined : state.value,
+        businessType.value,
+      );
+    },
+  });
+
 const form = reactive({
   productId: "",
   type: "seckill" as "seckill" | "clearance",
@@ -31,9 +49,6 @@ const form = reactive({
   startsAt: "",
   endsAt: "",
 });
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
 function asPromotion(row: unknown) {
   return row as Promotion;
 }
@@ -43,35 +58,6 @@ function stateText(p: Promotion) {
   if (new Date(p.startsAt).getTime() > now) return "未开始";
   if (new Date(p.endsAt).getTime() <= now) return "已结束";
   return "进行中";
-}
-async function load() {
-  const generation = ++loadGeneration;
-  const campus = effectiveCampusId.value, channel = businessType.value;
-  if (!effectiveCampusId.value) {
-    rows.value = [];
-    total.value = 0;
-    return;
-  }
-  loading.value = true;
-  try {
-    const r = await api.promotions(
-      {
-        page: page.value,
-        pageSize: pageSize.value,
-        keyword: keyword.value.trim() || undefined,
-        campusId: effectiveCampusId.value,
-      },
-      state.value === "all" ? undefined : state.value,
-      channel,
-    );
-    if (generation !== loadGeneration || campus !== effectiveCampusId.value || channel !== businessType.value) return;
-    rows.value = r.items;
-    total.value = r.total;
-  } catch (e) {
-    notify(e instanceof Error ? e.message : "活动加载失败", "error");
-  } finally {
-    if (generation === loadGeneration) loading.value = false;
-  }
 }
 /** 商品候选集（道哥 2026-10-20 秒杀选不到新商品）：后端 pageSize 封顶 100，
  *  一次性拉 1000 只拿到首页——新商品若排序靠后即「找不到」。改 remote 模式
@@ -182,10 +168,8 @@ async function toggle(row: Promotion) {
     notify(e instanceof Error ? e.message : "操作失败", "error");
   }
 }
-watch([page, pageSize, state, effectiveCampusId], load);
 watch(nightEnabled, enabled => { if (!enabled) businessType.value = "day"; });
 watch(businessType, () => { page.value = 1; products.value = []; candTotal.value = 0; void load(); });
-onMounted(load);
 </script>
 <template>
   <AdminPageShell
@@ -347,11 +331,6 @@ onMounted(load);
 }
 .marketing-search :deep(.el-input) {
   flex: 1 1 280px;
-}
-.empty-hint {
-  padding: 48px;
-  text-align: center;
-  color: var(--muted);
 }
 :deep(.el-dialog .el-select),
 :deep(.el-dialog .el-input-number),

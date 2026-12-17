@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessageBox } from "element-plus";
+import { notify } from "../utils/feedback";
 import { useRouter } from "vue-router";
 import { api } from "../api";
 import ProductPickerField from "../components/ProductPickerField.vue";
@@ -18,7 +19,6 @@ import { fmtDateTime } from "../utils/datetime";
 import {
   RESTOCK_ORDER_STATUS_CLASS,
   RESTOCK_ORDER_STATUS_TEXT,
-  RESTOCK_PHASE_CLASS,
   RESTOCK_PHASE_TEXT,
 } from "../dicts";
 
@@ -44,8 +44,6 @@ const tab = ref<"batches" | "orders">("batches");
 const hqOrders = ref<RestockOrder[]>([]);
 
 const router = useRouter();
-const notify = (message: string, error = false) =>
-  ElMessage({ message, type: error ? "error" : "success", showClose: true });
 const asRestockBatch = (row: unknown) => row as RestockBatch;
 const asRestockOrder = (row: unknown) => row as RestockOrder;
 
@@ -298,7 +296,7 @@ async function openMyOrder(batch: RestockBatch) {
   orderDrawer.value = true;
   orderDetail.value = null;
   const detail = await api.restockBatchDetail(batch.id);
-  orderDetail.value = detail as any;
+  orderDetail.value = detail as unknown as typeof orderDetail.value;
   const own = detail.orders[0];
   const next: Record<string, number> = {};
   for (const item of detail.items)

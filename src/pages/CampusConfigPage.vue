@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import { ElMessage, ElMessageBox, type UploadFile } from "element-plus";
+import { notify } from "../utils/feedback";
 import { api, uploadImage } from "../api";
 import { fenToYuan, yuanToFen } from "../utils/money";
 import {
@@ -77,14 +78,6 @@ const loading = ref(false);
 const saving = ref(false);
 const asSlot = (row: unknown) => row as DeliverySlotRow;
 const asNotice = (row: unknown) => row as NoticeRow;
-
-function notify(text: string, error = false) {
-  ElMessage({
-    message: text,
-    type: error ? "error" : "success",
-    showClose: true,
-  });
-}
 
 let loadSequence = 0;
 async function load() {

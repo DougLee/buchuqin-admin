@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
 import { api } from "../../../../api";
 import { ORDER_STATUS_TABS } from "../../../../dicts";
 import { effectiveCampusId, hasPerm } from "../../../../session";
@@ -8,6 +7,8 @@ import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import type { Order, OrderDeliveryMember } from "../../../../types";
 import { fmtDateTime } from "../../../../utils/datetime";
+import { exportXlsx } from "../../../../utils/exportXlsx";
+import { notify } from "../../../../utils/feedback";
 import { resolveImageUrl } from "../../../../utils/image";
 import { fenToYuan } from "../../../../utils/money";
 
@@ -48,10 +49,6 @@ const currentTab = computed(
 
 function asOrder(row: unknown) {
   return row as Order;
-}
-
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
 }
 
 function itemNames(order: Order) {
@@ -238,15 +235,12 @@ async function exportOrders() {
         chain(d?.deliveryChain?.manager),
       ];
     });
-    const XLSX = await import("xlsx");
-    const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
-    sheet["!cols"] = header.map(() => ({ wch: 16 }));
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, "订单列表");
-    XLSX.writeFile(
-      book,
-      `订单列表-${new Date().toISOString().slice(0, 10)}.xlsx`,
-    );
+    await exportXlsx({
+      headers: header,
+      rows,
+      sheetName: "订单列表",
+      fileName: `订单列表-${new Date().toISOString().slice(0, 10)}.xlsx`,
+    });
     notify(`已导出 ${all.length} 笔订单`);
   } catch (e) {
     notify(e instanceof Error ? e.message : "导出失败", "error");

@@ -381,7 +381,7 @@
                 v-if="editing"
                 class="form-tip"
                 >库存调整请到库存管理（盘点/入库）操作</div
-              /></ElFormItem></ElCol
+              ></ElFormItem></ElCol
           ><ElCol :span="24"
             ><ElFormItem label="商品介绍"
               ><ElInput
@@ -426,7 +426,6 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
 import { api } from "../../../../api";
 import ImageUploadField from "../../../../components/ImageUploadField.vue";
 import ProductImagesField from "../../../../components/ProductImagesField.vue";
@@ -438,17 +437,14 @@ import { effectiveCampusId, hasPerm } from "../../../../session";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import type { Category, Product } from "../../../../types";
+import { exportXlsx } from "../../../../utils/exportXlsx";
+import { notify } from "../../../../utils/feedback";
 import { fenToYuan, yuanToFen } from "../../../../utils/money";
 const props = defineProps<{ mode: "official" | "campus" }>(),
   official = computed(() => props.mode === "official"),
   campus = computed(() =>
     official.value ? undefined : effectiveCampusId.value || undefined,
   );
-/** 库存直改门控（旧版口径）：盘点权限者才可在商品表单改库存
- *  （c68a210 重构丢失字段回迁，道哥 2026-10-15 确认补回） */
-const canEditStock = computed(
-  () => !official.value && hasPerm("POST /admin/inventory/stocktake"),
-);
 /** 库存直改门控（旧版口径）已随「库存只读」下线（道哥 2026-11-02）：商品
  *  编辑不再改库存，调整统一走库存管理（盘点/入库）。 */
 const rows = ref<Product[]>([]),
@@ -582,26 +578,18 @@ async function exportProducts() {
             statusText(p.status),
           ],
     );
-    const XLSX = await import("xlsx");
-    const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
-    sheet["!cols"] = header.map((h) => ({
-      wch: Math.max(10, h.length * 2 + 2),
-    }));
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, official.value ? "官方商品库" : "商品列表");
-    XLSX.writeFile(
-      book,
-      `${official.value ? "官方商品库" : "商品列表"}-${new Date().toISOString().slice(0, 10)}.xlsx`,
-    );
+    await exportXlsx({
+      headers: header,
+      rows,
+      sheetName: official.value ? "官方商品库" : "商品列表",
+      fileName: `${official.value ? "官方商品库" : "商品列表"}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+    });
     notify(`已导出 ${all.length} 个商品`);
   } catch (e) {
     notify(e instanceof Error ? e.message : "导出失败", "error");
   } finally {
     exporting.value = false;
   }
-}
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
 }
 function product(row: unknown) {
   return row as Product;

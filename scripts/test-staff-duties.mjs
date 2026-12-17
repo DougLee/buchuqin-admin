@@ -41,6 +41,7 @@ function setup(writable = true, overrides = {}) {
   const page = load(formScript + '\nexport { showForm, form, save, stores, changeCampus, changeBuilding, dutyUnavailable, beginReassignment, pendingOnly, confirmDuties };', {
     vue: { ...vue, onMounted() {} },
     'element-plus': { ElMessage: msg => notices.push(msg.message), ElMessageBox: { confirm: async () => true } },
+    '../../../../utils/feedback': { notify: msg => notices.push(msg) },
     '../../../../api': { api, fetchAllPages: async fn => (await fn({ page: 1, pageSize: 100 })).items },
     '../../../../session': { effectiveCampusId: vue.ref('campus'), sessionUser: vue.ref({ campusId: 'campus' }), hasPerm: () => writable, hasPlatformPerm: () => writable },
     '../duties': duties,
@@ -236,8 +237,14 @@ test('白天调配邀请只列在职正式白天楼长和兼任楼长', async ()
     { ...existing, id: 'intern', role: 'intern-building-manager' },
   ];
   const script = read('../src/modules/organization/dispatch/pages/DispatchPage.vue').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
+  const pagedList = load(read('../src/composables/usePagedList.ts'), {
+    vue: { ...vue, onMounted() {}, onBeforeUnmount() {} },
+    '../utils/feedback': { notify() {} },
+  });
   const view = load(script + '\nexport { prepare, staff };', {
     vue: { ...vue, onMounted() {} },
+    '../../../../composables/usePagedList': pagedList,
+    '../../../../utils/feedback': { notify() {}, confirmAction: async () => true },
     '../../../../session': { effectiveCampusId: vue.ref('campus') },
     '../../../../api': {
       api: { staff: async () => candidates, buildings: async () => [] },

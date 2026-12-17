@@ -1633,7 +1633,7 @@ export interface NightSettlementBatch {
   latestAt: string | null;
 }
 /** 出账结果（POST /admin/night/settlements/settle）。 */
-export interface NightSettleResult extends NightSettlementBatch {}
+export type NightSettleResult = NightSettlementBatch;
 /** 退出清算清单（GET /admin/night/stores/:id/liquidation）。 */
 export interface NightLiquidation {
   store: { id: string; buildingName: string; status: string };

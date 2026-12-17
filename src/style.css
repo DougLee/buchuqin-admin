@@ -1901,3 +1901,23 @@ body .el-dialog__footer {
   background: #fff;
   box-shadow: 0 -10px 24px #163f2b0a;
 }
+
+/* Shared utility classes deduplicated from page-level scoped styles */
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+.empty-hint {
+  padding: 48px;
+  text-align: center;
+  color: var(--muted);
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+p.load-error {
+  padding: 0 0 14px;
+  font-size: 13px;
+  color: #b33a3a;
+}

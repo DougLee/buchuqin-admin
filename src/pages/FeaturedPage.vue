@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { notify } from "../utils/feedback";
 import { api } from "../api";
 import {
   effectiveCampusId,
@@ -36,9 +36,6 @@ const picked = ref<FeatRow[]>([]);
 const hiddenCategoryIds = ref<Set<string>>(new Set());
 const saving = ref(false);
 const savedIds = ref<string[]>([]);
-const notify = (message: string, error = false) =>
-  ElMessage({ message, type: error ? "error" : "success", showClose: true });
-
 const dirty = computed(
   () =>
     JSON.stringify(picked.value.map((p) => p.id)) !==
@@ -99,7 +96,7 @@ async function loadCandidates(append = false) {
     );
     candidates.value = append ? [...candidates.value, ...fresh] : fresh;
     total.value = prods.total;
-  } catch (e) {
+  } catch {
     notify("加载失败，请刷新重试", true);
   } finally {
     loadingCands.value = false;
@@ -129,7 +126,7 @@ async function loadPage() {
     const [, feat] = await Promise.all([loadCandidates(), api.featured()]);
     picked.value = feat;
     savedIds.value = feat.map((f) => f.id);
-  } catch (e) {
+  } catch {
     notify("加载失败，请刷新重试", true);
   }
 }
@@ -183,7 +180,7 @@ async function save() {
     const r = await api.saveFeatured(picked.value.map((p) => p.id));
     savedIds.value = picked.value.map((p) => p.id);
     notify(`已保存 ${r.count} 个推荐位`);
-  } catch (e) {
+  } catch {
     notify("保存失败，请重试", true);
   } finally {
     saving.value = false;

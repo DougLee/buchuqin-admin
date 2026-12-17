@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import NightLoadError from '../../NightLoadError.vue';
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessageBox } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api } from "../../../../api";
 import { effectiveCampusId, hasPerm } from "../../../../session";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
@@ -204,10 +205,6 @@ const categoryConflict = computed(() => editing.value?.categoryNeedsReview === t
 const followsCampus = computed(() => linkedEdit.value || barcodeLookup.value.state === "matched");
 const lookupBlocksSave = computed(() => barcodeLookup.value.state === "loading" || barcodeLookup.value.state === "error"
   || (barcodeLookup.value.state === "matched" && barcodeLookup.value.alreadyAdded));
-
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
 
 /** ElTable 作用域槽 row 兜底断言（同 CouponPage asCoupon 模式）。 */
 function asCatalog(row: unknown) {
@@ -751,11 +748,6 @@ defineExpose({ reload: load });
   </div>
 </template>
 <style scoped>
-.empty-hint {
-  padding: 48px;
-  text-align: center;
-  color: var(--muted);
-}
 .catalog-tip {
   flex: 1 1 320px;
   color: var(--muted);
@@ -825,10 +817,6 @@ defineExpose({ reload: load });
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-.muted {
-  color: var(--muted);
-  font-size: 12px;
 }
 .category-warning {
   color: var(--el-color-warning-dark-2);

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from "vue";
 import NightLoadError from '../../NightLoadError.vue';
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessageBox } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api } from "../../../../api";
 import { effectiveCampusId, hasPerm } from "../../../../session";
 import { NIGHT_TIME_OPTIONS } from "../../night-shared";
@@ -33,10 +34,6 @@ const form = reactive({
   /** IKWLHZ 楼长押金档位（元，默认 500）；缴纳按此档递增 */
   depositTier: 500,
 });
-
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
 
 async function load() {
   const current = ++generation;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { reactive, ref, watch } from "vue";
 import { api, fetchAllPages } from "../../../../api";
+import { usePagedList } from "../../../../composables/usePagedList";
 import {
   INVITE_STATUS_TABS,
   LEAVE_STATUS_TABS,
@@ -15,20 +15,38 @@ import type {
   LeaveRequest,
   Staff,
 } from "../../../../types";
+import { confirmAction, notify } from "../../../../utils/feedback";
 import { fenToYuan, yuanToFen } from "../../../../utils/money";
+
 type Mode = "leaves" | "invites";
 const mode = ref<Mode>("leaves"),
   status = ref("all"),
-  rows = ref<Array<LeaveRequest | DispatchInvitation>>([]),
-  loading = ref(false),
   open = ref(false),
   saving = ref(false),
   staff = ref<Staff[]>([]),
-  buildings = ref<Building[]>([]),
-  page = ref(1),
-  pageSize = ref(20),
-  total = ref(0),
-  keyword = ref("");
+  buildings = ref<Building[]>([]);
+
+const { rows, page, pageSize, total, loading, keyword, load } = usePagedList<
+  LeaveRequest | DispatchInvitation
+>({
+  keywordDebounceMs: 0,
+  watchSources: [mode, status, effectiveCampusId],
+  resetPageOnWatch: false,
+  errorMessage: "调配数据加载失败",
+  fetcher: async (q) => {
+    if (!effectiveCampusId.value) return null;
+    const params = {
+      page: q.page,
+      pageSize: q.pageSize,
+      keyword: q.keyword,
+      campusId: effectiveCampusId.value,
+    };
+    return mode.value === "leaves"
+      ? api.leaveRequests(params, status.value === "all" ? undefined : status.value)
+      : api.dispatchInvitations(params, status.value === "all" ? undefined : status.value);
+  },
+});
+
 const form = reactive({
   targetStaffId: "",
   buildingId: "",
@@ -38,41 +56,6 @@ const form = reactive({
 });
 const tabs = () =>
   mode.value === "leaves" ? LEAVE_STATUS_TABS : INVITE_STATUS_TABS;
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
-async function load() {
-  if (!effectiveCampusId.value) {
-    rows.value = [];
-    total.value = 0;
-    return;
-  }
-  loading.value = true;
-  try {
-    const q = {
-      page: page.value,
-      pageSize: pageSize.value,
-      keyword: keyword.value.trim() || undefined,
-      campusId: effectiveCampusId.value,
-    };
-    const r =
-      mode.value === "leaves"
-        ? await api.leaveRequests(
-            q,
-            status.value === "all" ? undefined : status.value,
-          )
-        : await api.dispatchInvitations(
-            q,
-            status.value === "all" ? undefined : status.value,
-          );
-    rows.value = r.items;
-    total.value = r.total;
-  } catch (e) {
-    notify(e instanceof Error ? e.message : "调配数据加载失败", "error");
-  } finally {
-    loading.value = false;
-  }
-}
 async function prepare() {
   try {
     const campusId = effectiveCampusId.value;
@@ -119,16 +102,13 @@ async function save() {
   }
 }
 async function cancel(row: DispatchInvitation) {
+  if (!(await confirmAction("确认取消这条待响应邀请？", "取消邀请"))) return;
   try {
-    await ElMessageBox.confirm("确认取消这条待响应邀请？", "取消邀请", {
-      type: "warning",
-    });
     await api.cancelDispatchInvitation(row.id);
     notify("邀请已取消");
     await load();
   } catch (e) {
-    if (e !== "cancel" && e !== "close")
-      notify(e instanceof Error ? e.message : "取消失败", "error");
+    notify(e instanceof Error ? e.message : "取消失败", "error");
   }
 }
 function leave(row: unknown) {
@@ -137,15 +117,10 @@ function leave(row: unknown) {
 function invite(row: unknown) {
   return row as DispatchInvitation;
 }
-watch([mode, status, page, pageSize, effectiveCampusId], () => {
-  page.value = Math.max(1, page.value);
-  void load();
-});
 watch(mode, () => {
   status.value = "all";
   page.value = 1;
 });
-onMounted(load);
 </script>
 <template>
   <AdminPageShell
@@ -349,11 +324,6 @@ onMounted(load);
 }
 .organization-search .el-button {
   justify-self: start;
-}
-.empty-hint {
-  padding: 48px;
-  text-align: center;
-  color: var(--muted);
 }
 .el-select,
 .el-date-editor,

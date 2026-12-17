@@ -1,10 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
 import { api } from "../../../../api";
-import {
-  effectiveCampusId,
-} from "../../../../session";
+import { usePagedList } from "../../../../composables/usePagedList";
+import { effectiveCampusId } from "../../../../session";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import type { AuditLog } from "../../../../types";
@@ -15,47 +12,19 @@ type AuditRow = AuditLog & {
   actionText?: string;
   entityText?: string;
 };
-const rows = ref<AuditRow[]>([]),
-  loading = ref(false),
-  keyword = ref("");
-const page = ref(1),
-  pageSize = ref(20),
-  total = ref(0);
-let generation = 0,
-  keywordTimer: number | undefined;
-const campusId = effectiveCampusId;
-async function load() {
-  const request = ++generation;
-  loading.value = true;
-  try {
-    const result = await api.audits({
-      page: page.value,
-      pageSize: pageSize.value,
-      keyword: keyword.value.trim() || undefined,
-      campusId: campusId.value || undefined,
-    });
-    if (request === generation) {
-      rows.value = result.items;
-      total.value = result.total;
-    }
-  } catch (error) {
-    if (request === generation)
-      ElMessage.error(
-        error instanceof Error ? error.message : "审计日志加载失败",
-      );
-  } finally {
-    if (request === generation) loading.value = false;
-  }
-}
-watch([page, pageSize, campusId], load);
-watch(keyword, () => {
-  if (keywordTimer) clearTimeout(keywordTimer);
-  keywordTimer = window.setTimeout(() => {
-    page.value = 1;
-    void load();
-  }, 280);
-});
-onMounted(load);
+const { rows, page, pageSize, total, loading, keyword, load } =
+  usePagedList<AuditRow>({
+    watchSources: [effectiveCampusId],
+    resetPageOnWatch: false,
+    errorMessage: "审计日志加载失败",
+    fetcher: (q) =>
+      api.audits({
+        page: q.page,
+        pageSize: q.pageSize,
+        keyword: q.keyword,
+        campusId: effectiveCampusId.value || undefined,
+      }),
+  });
 </script>
 <template>
   <AdminPageShell

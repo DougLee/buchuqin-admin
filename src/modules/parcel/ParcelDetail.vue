@@ -204,15 +204,15 @@ onBeforeUnmount(() => {
             </ElButton>
           </div>
           <div class="parcel-proof-grid">
-            <div v-for="[id, stage] in photos" :key="id" class="parcel-proof">
-              <ElButton v-if="!imgUrls[id]" :loading="fetching[id]" @click="photo(id)">查看{{ stage }}凭证</ElButton>
+            <div v-for="[photoId, stage] in photos" :key="photoId" class="parcel-proof">
+              <ElButton v-if="!imgUrls[photoId]" :loading="fetching[photoId]" @click="photo(photoId)">查看{{ stage }}凭证</ElButton>
               <figure v-else class="parcel-proof-card">
                 <ElImage
                   class="parcel-proof-img"
-                  :src="imgUrls[id]"
+                  :src="imgUrls[photoId]"
                   :alt="stage + '凭证'"
                   :preview-src-list="loadedPreviewUrls"
-                  :initial-index="previewIndex(id)"
+                  :initial-index="previewIndex(photoId)"
                   preview-teleported
                   hide-on-click-modal
                   fit="contain"

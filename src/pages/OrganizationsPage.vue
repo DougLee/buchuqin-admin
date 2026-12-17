@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { ElMessage, type UploadFile } from "element-plus";
+import { type UploadFile } from "element-plus";
+import { notify } from "../utils/feedback";
 import { api, uploadImage } from "../api";
 import AdminPagination from "../shared/ui/AdminPagination.vue";
 import { isSuper } from "../session";
@@ -43,15 +44,6 @@ watch(pageSize, () => {
 });
 /** 两击确认（启停）：第一击亮确认文案，第二击执行 */
 const confirmStatusId = ref("");
-
-function notify(msg: string, error = false) {
-  ElMessage({
-    message: msg,
-    type: error ? "error" : "success",
-    duration: 2500,
-    showClose: true,
-  });
-}
 
 async function load() {
   loading.value = true;
@@ -114,9 +106,9 @@ async function onGzhQrcodeChange(upload: UploadFile) {
   gzhQrcodeUploading.value = true;
   try {
     form.value.gzhQrcodeUrl = await uploadImage(file, "uploads");
-    ElMessage.success("二维码已上传");
+    notify("二维码已上传");
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : "上传失败");
+    notify(err instanceof Error ? err.message : "上传失败", "error");
   } finally {
     gzhQrcodeUploading.value = false;
   }
@@ -560,10 +552,6 @@ function organizationRow(row: unknown): AdminOrganization {
 .organization-short-name { display: block; }
 .row-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
 .row-actions :deep(.el-button + .el-button) { margin-left: 0; }
-.muted {
-  color: var(--muted);
-  font-size: 12px;
-}
 .drawer-sec {
   margin: 18px 0 8px;
   font-size: 12px;

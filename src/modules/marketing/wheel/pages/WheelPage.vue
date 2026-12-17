@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api } from "../../../../api";
 import ImageUploadField from "../../../../components/ImageUploadField.vue";
 import { effectiveCampusId, hasPerm } from "../../../../session";
@@ -16,9 +16,6 @@ const loading = ref(false),
 const canSave = () => hasPerm("PUT /admin/wheel");
 function blankPrize(): WheelPrizeInput {
   return { type: "none", label: "谢谢参与", weight: 0 };
-}
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
 }
 async function load() {
   loading.value = true;

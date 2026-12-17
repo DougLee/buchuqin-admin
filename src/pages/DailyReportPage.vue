@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
 import { api } from "../api";
-import type { Campus, HqDailyRow } from "../types";
+import type { HqDailyRow } from "../types";
 import { fenToYuan } from "../utils/money";
 import { fetchOperationalCampuses, type CampusOption } from "../dicts";
 
@@ -128,9 +128,11 @@ function rateText(row: HqDailyRow) {
             </tr>
           </thead>
           <tbody>
-            <tr v-if="loading" v-for="i in 4" :key="i">
-              <td :colspan="7"><div class="row-skeleton"></div></td>
-            </tr>
+            <template v-if="loading">
+              <tr v-for="i in 4" :key="i">
+                <td :colspan="7"><div class="row-skeleton"></div></td>
+              </tr>
+            </template>
             <template v-else>
               <tr v-if="!report.rows.length">
                 <td :colspan="7" class="empty-cell">
@@ -156,11 +158,6 @@ function rateText(row: HqDailyRow) {
 
 <style scoped>
 /* 页面壳/表格/骨架走全局（与商品管理同源）；scoped 只留日报排版 */
-.load-error {
-  padding: 0 0 14px;
-  font-size: 13px;
-  color: #b33a3a;
-}
 .report-filter {
   gap: 8px;
   align-items: center;

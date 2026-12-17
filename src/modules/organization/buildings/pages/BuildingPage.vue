@@ -1,25 +1,37 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from "vue";
-import { ElMessage, ElMessageBox, type UploadFile } from "element-plus";
+import { reactive, ref } from "vue";
+import type { UploadFile } from "element-plus";
 import { api, downloadRoomTemplate, fetchAllPages } from "../../../../api";
+import { usePagedList } from "../../../../composables/usePagedList";
 import { effectiveCampusId, hasPerm } from "../../../../session";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import type { Building, Room } from "../../../../types";
-const rows = ref<Building[]>([]),
-  rooms = ref<Room[]>([]),
-  loading = ref(false),
+import { confirmAction, notify } from "../../../../utils/feedback";
+
+const rooms = ref<Room[]>([]),
   saving = ref(false),
   editorOpen = ref(false),
   roomsOpen = ref(false),
   roomLoading = ref(false),
   importing = ref(false),
   editing = ref<Building | null>(null),
-  roomBuilding = ref<Building | null>(null),
-  page = ref(1),
-  pageSize = ref(20),
-  total = ref(0),
-  keyword = ref("");
+  roomBuilding = ref<Building | null>(null);
+
+const { rows, page, pageSize, total, loading, keyword, load } =
+  usePagedList<Building>({
+    watchSources: [effectiveCampusId],
+    resetPageOnWatch: false,
+    errorMessage: "楼栋加载失败",
+    fetcher: (q) =>
+      api.buildings({
+        page: q.page,
+        pageSize: q.pageSize,
+        keyword: q.keyword,
+        campusId: effectiveCampusId.value || undefined,
+      }),
+  });
+
 const form = reactive({
   name: "",
   floors: 6,
@@ -27,32 +39,11 @@ const form = reactive({
   hasElevator: false,
 });
 const roomForm = reactive({ floor: 1, roomNo: "" });
-let timer: number | undefined;
 function asBuilding(row: unknown) {
   return row as Building;
 }
 function asRoom(row: unknown) {
   return row as Room;
-}
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
-async function load() {
-  loading.value = true;
-  try {
-    const result = await api.buildings({
-      page: page.value,
-      pageSize: pageSize.value,
-      keyword: keyword.value.trim() || undefined,
-      campusId: effectiveCampusId.value || undefined,
-    });
-    rows.value = result.items;
-    total.value = result.total;
-  } catch (error) {
-    notify(error instanceof Error ? error.message : "楼栋加载失败", "error");
-  } finally {
-    loading.value = false;
-  }
 }
 function edit(row?: Building) {
   editing.value = row ?? null;
@@ -90,15 +81,11 @@ async function save() {
   }
 }
 async function remove(row: Building) {
-  try {
-    await ElMessageBox.confirm(
-      `确认删除“${row.name}”？楼栋存在寝室或业务数据时后端会拒绝。`,
-      "删除楼栋",
-      { type: "warning" },
-    );
-  } catch {
-    return;
-  }
+  const ok = await confirmAction(
+    `确认删除“${row.name}”？楼栋存在寝室或业务数据时后端会拒绝。`,
+    "删除楼栋",
+  );
+  if (!ok) return;
   try {
     await api.deleteBuilding(row.id);
     notify("楼栋已删除");
@@ -143,13 +130,7 @@ async function addRoom() {
 }
 async function removeRoom(row: Room) {
   if (!roomBuilding.value) return;
-  try {
-    await ElMessageBox.confirm(`删除 ${row.roomNo} 寝？`, "删除寝室", {
-      type: "warning",
-    });
-  } catch {
-    return;
-  }
+  if (!(await confirmAction(`删除 ${row.roomNo} 寝？`, "删除寝室"))) return;
   try {
     await api.deleteRoom(roomBuilding.value.id, row.id);
     notify("寝室已删除");
@@ -172,15 +153,6 @@ async function pickFile(uploadFile: UploadFile) {
     importing.value = false;
   }
 }
-watch([page, pageSize, effectiveCampusId], load);
-watch(keyword, () => {
-  if (timer) clearTimeout(timer);
-  timer = window.setTimeout(() => {
-    page.value = 1;
-    void load();
-  }, 280);
-});
-onMounted(load);
 </script>
 <template>
   <AdminPageShell

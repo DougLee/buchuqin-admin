@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import NightLoadError from '../../NightLoadError.vue';
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessageBox } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api, fetchAllPages } from "../../../../api";
 import { effectiveCampusId, hasPerm } from "../../../../session";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
@@ -24,10 +25,6 @@ const filtered = computed(() => rows.value.filter(row => (!keyword.value.trim() 
 const displayed = computed(() => filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
 watch([keyword, paidFilter, pageSize], () => { page.value = 1; });
 let loadGeneration = 0;
-
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
 
 /** ElTable 作用域槽 row 兜底断言（同 CouponPage asCoupon 模式）。 */
 function asBatch(row: unknown) {
@@ -269,24 +266,11 @@ onMounted(load);
 </template>
 <style scoped>
 .batch-filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; padding: 16px; }
-.empty-hint {
-  padding: 48px;
-  text-align: center;
-  color: var(--muted);
-}
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-}
 .form-hint {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.7;
   margin: 8px 0;
-}
-.muted {
-  color: var(--muted);
-  font-size: 12px;
 }
 .attach-list {
   display: flex;

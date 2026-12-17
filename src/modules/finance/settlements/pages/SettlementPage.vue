@@ -1,27 +1,41 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { computed, ref } from "vue";
 import { api } from "../../../../api";
+import { usePagedList } from "../../../../composables/usePagedList";
 import { BILL_STATUS_TABS, STATUS_TEXT } from "../../../../dicts";
 import { effectiveCampusId, hasPerm } from "../../../../session";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import AdminPagination from "../../../../shared/ui/AdminPagination.vue";
 import type { Settlement } from "../../../../types";
+import { confirmAction, notify } from "../../../../utils/feedback";
 import { fenToYuan } from "../../../../utils/money";
-const rows = ref<Settlement[]>([]),
-  loading = ref(false),
-  page = ref(1),
-  pageSize = ref(20),
-  total = ref(0),
-  keyword = ref(""),
-  status = ref("all");
+
+const status = ref("all");
 const months = Array.from({ length: 12 }, (_, i) => {
   const d = new Date();
   d.setMonth(d.getMonth() - i);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 });
 const month = ref(months[0]);
-let timer: number | undefined;
+
+const { rows, page, pageSize, total, loading, keyword, load } =
+  usePagedList<Settlement>({
+    watchSources: [month, status, effectiveCampusId],
+    resetPageOnWatch: false,
+    errorMessage: "结算账单加载失败",
+    fetcher: (q) =>
+      api.settlements(
+        month.value,
+        {
+          page: q.page,
+          pageSize: q.pageSize,
+          keyword: q.keyword,
+          campusId: effectiveCampusId.value || undefined,
+        },
+        status.value === "all" ? undefined : status.value,
+      ),
+  });
+
 const summary = computed(() => ({
   payable: rows.value.reduce((s, r) => s + r.payable, 0),
   paid: rows.value
@@ -31,43 +45,12 @@ const summary = computed(() => ({
 function asSettlement(row: unknown) {
   return row as Settlement;
 }
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
-async function load() {
-  loading.value = true;
-  try {
-    const result = await api.settlements(
-      month.value,
-      {
-        page: page.value,
-        pageSize: pageSize.value,
-        keyword: keyword.value.trim() || undefined,
-        campusId: effectiveCampusId.value || undefined,
-      },
-      status.value === "all" ? undefined : status.value,
-    );
-    rows.value = result.items;
-    total.value = result.total;
-  } catch (error) {
-    notify(
-      error instanceof Error ? error.message : "结算账单加载失败",
-      "error",
-    );
-  } finally {
-    loading.value = false;
-  }
-}
 async function act(row: Settlement, type: "confirm" | "pay") {
-  try {
-    await ElMessageBox.confirm(
-      type === "confirm" ? "确认该账单数据无误？" : "确认已完成打款？",
-      type === "confirm" ? "确认账单" : "确认打款",
-      { type: "warning" },
-    );
-  } catch {
-    return;
-  }
+  const ok = await confirmAction(
+    type === "confirm" ? "确认该账单数据无误？" : "确认已完成打款？",
+    type === "confirm" ? "确认账单" : "确认打款",
+  );
+  if (!ok) return;
   try {
     type === "confirm"
       ? await api.confirmSettlement(row.id)
@@ -78,15 +61,6 @@ async function act(row: Settlement, type: "confirm" | "pay") {
     notify(error instanceof Error ? error.message : "操作失败", "error");
   }
 }
-watch([month, status, page, pageSize, effectiveCampusId], load);
-watch(keyword, () => {
-  if (timer) clearTimeout(timer);
-  timer = window.setTimeout(() => {
-    page.value = 1;
-    void load();
-  }, 280);
-});
-onMounted(load);
 </script>
 <template>
   <AdminPageShell

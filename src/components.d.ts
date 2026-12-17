@@ -12,6 +12,8 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AppIcon: typeof import('./components/AppIcon.vue')['default']
+    CouponIssueDrawer: typeof import('./components/coupon/CouponIssueDrawer.vue')['default']
+    CouponRecordsDialog: typeof import('./components/coupon/CouponRecordsDialog.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
     ElButton: typeof import('element-plus/es')['ElButton']
     ElCard: typeof import('element-plus/es')['ElCard']

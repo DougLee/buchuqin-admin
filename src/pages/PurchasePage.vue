@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessageBox } from "element-plus";
 import { api } from "../api";
 import { accountOrgLevel, hasPerm } from "../session";
 import type { Campus, PurchaseRecordRow, RestockOrder } from "../types";
@@ -11,8 +11,9 @@ import type {
 } from "../types";
 import { fenToYuan, yuanToFen } from "../utils/money";
 import { fmtDate, fmtDateTime } from "../utils/datetime";
+import { exportXlsx } from "../utils/exportXlsx";
+import { notify } from "../utils/feedback";
 import AdminPagination from "../shared/ui/AdminPagination.vue";
-const notify = (message: string, error = false) => ElMessage({ message, type: error ? "error" : "success", showClose: true });
 
 /**
  * 采购管理（IKFOQ1，2026-09-15 grilling 定版）：
@@ -31,7 +32,6 @@ const isCampusView = computed(() => !hasPerm("GET /admin/purchase/orders"));
 const myOrders = ref<RestockOrder[]>([]);
 const myDetail = ref<RestockOrder | null>(null);
 const myDrawerOpen = ref(false);
-const asRestockOrder = (row: unknown) => row as RestockOrder;
 const asPurchaseOrder = (row: unknown) => row as PurchaseOrderRow;
 
 // 采购阶段字典见 src/dicts/inventory（PURCHASE_PHASE_TEXT/CLASS，IKIYMM 集中化）
@@ -302,12 +302,12 @@ async function exportLedger() {
       row.createdByName || "",
       fmtDateTime(row.createdAt),
     ]);
-    const XLSX = await import("xlsx");
-    const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
-    sheet["!cols"] = header.map((h) => ({ wch: Math.max(10, h.length * 2 + 2) }));
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, "采购台账");
-    XLSX.writeFile(book, `采购台账-${isoDate(new Date())}.xlsx`);
+    await exportXlsx({
+      headers: header,
+      rows,
+      sheetName: "采购台账",
+      fileName: `采购台账-${isoDate(new Date())}.xlsx`,
+    });
     notify(`已导出 ${all.length} 条台账`);
   } catch (e) {
     notify(e instanceof Error ? e.message : "导出失败", true);
@@ -669,11 +669,6 @@ async function refreshDetail() {
 
 <style scoped>
 /* 页面壳/表格/统计条/骨架全走全局，与商品管理同源；scoped 只留弹框排版 */
-.load-error {
-  padding: 0 0 14px;
-  font-size: 13px;
-  color: #b33a3a;
-}
 .po-detail-drawer {
   width: min(760px, 94vw);
 }

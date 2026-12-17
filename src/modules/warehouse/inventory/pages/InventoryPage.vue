@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api } from "../../../../api";
 import {
   effectiveCampusId,
@@ -65,9 +65,6 @@ function stockOf(
 function locationText(row: Product) {
   const code = (row as Product & { locationCode?: string }).locationCode;
   return [row.location, code].filter(Boolean).join("-") || "—";
-}
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
 }
 async function load() {
   if (!operationalCampusId.value) {

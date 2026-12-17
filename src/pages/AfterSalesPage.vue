@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
 import { api } from "../api";
 import { effectiveCampusId, hasPerm } from "../session";
 import type { RefundApplication } from "../types";
+import { notify } from "../utils/feedback";
 import { fenToYuan } from "../utils/money";
 
 /**
@@ -33,13 +33,6 @@ const page = ref(1);
 const pageSize = 20;
 const loading = ref(false);
 const pendingCount = ref(0);
-const toast = ref("");
-watch(toast, (message) => {
-  if (!message) return;
-  const error = /失败|错误|请|未找到|拒绝时/.test(message);
-  ElMessage({ message, type: error ? "error" : "success", showClose: true });
-  toast.value = "";
-});
 /** 顶部校区是订单/退款唯一数据上下文；校区账号使用其固有校区。 */
 const operationalCampusId = effectiveCampusId;
 
@@ -71,7 +64,7 @@ async function load(append = false) {
     rows.value = append ? [...rows.value, ...res.items] : res.items;
     total.value = res.total;
   } catch {
-    toast.value = "加载失败，请刷新重试";
+    notify("加载失败，请刷新重试", "error");
   } finally {
     loading.value = false;
   }
@@ -181,7 +174,7 @@ function startAudit(mode: "approve" | "reject") {
 async function submitAudit() {
   if (!detail.value || !auditMode.value) return;
   if (auditMode.value === "reject" && !remark.value.trim()) {
-    toast.value = "拒绝时请填写原因（用户可见）";
+    notify("拒绝时请填写原因（用户可见）", "error");
     return;
   }
   submitting.value = true;
@@ -204,17 +197,18 @@ async function submitAudit() {
         ? Math.round(Number(totalAmountYuan.value || detail.value.amount) * 100)
         : undefined,
     );
-    toast.value =
+    notify(
       auditMode.value === "approve"
         ? after.status === "refunded"
           ? "退款已完成（微信原路退回）"
           : "已批准，退款受理中"
-        : "已拒绝，订单已回滚";
+        : "已拒绝，订单已回滚",
+    );
     detail.value = null;
     auditMode.value = null;
     await Promise.all([load(), loadPendingCount()]);
   } catch (e) {
-    toast.value = e instanceof Error ? e.message : "操作失败，请重试";
+    notify(e instanceof Error ? e.message : "操作失败，请重试", "error");
   } finally {
     submitting.value = false;
   }
@@ -222,15 +216,16 @@ async function submitAudit() {
 async function sync(row: RefundApplication) {
   try {
     const after = await api.syncRefund(row.id);
-    toast.value =
+    notify(
       after.status === "refunded"
         ? "退款已完成"
         : after.status === "failed"
           ? "微信侧退款已关闭，可重新批准发起"
-          : "微信仍在处理，稍后再试";
+          : "微信仍在处理，稍后再试",
+    );
     await load();
   } catch (e) {
-    toast.value = e instanceof Error ? e.message : "同步失败，请重试";
+    notify(e instanceof Error ? e.message : "同步失败，请重试", "error");
   }
 }
 
@@ -272,9 +267,9 @@ async function searchOrder() {
     createOrder.value = (hit ?? null) as unknown as typeof createOrder.value;
     createSelected.value = [];
     createAmounts.value = {};
-    if (!hit) toast.value = "未找到订单，请核对单号";
+    if (!hit) notify("未找到订单，请核对单号", "error");
   } catch (e) {
-    toast.value = e instanceof Error ? e.message : "查询失败";
+    notify(e instanceof Error ? e.message : "查询失败", "error");
   } finally {
     createSearching.value = false;
   }
@@ -287,7 +282,7 @@ function toggleCreateLine(pid: string) {
 async function submitCreate() {
   if (!createOrder.value || submitting.value) return;
   if (!createSelected.value.length) {
-    toast.value = "请勾选退款商品";
+    notify("请勾选退款商品", "error");
     return;
   }
   submitting.value = true;
@@ -309,14 +304,15 @@ async function submitCreate() {
       }),
       remark: remark.value.trim(),
     });
-    toast.value =
+    notify(
       after.status === "refunded"
         ? "退款已完成（微信原路退回）"
-        : "已批准，退款受理中";
+        : "已批准，退款受理中",
+    );
     createOpen.value = false;
     await Promise.all([load(), loadPendingCount()]);
   } catch (e) {
-    toast.value = e instanceof Error ? e.message : "操作失败，请重试";
+    notify(e instanceof Error ? e.message : "操作失败，请重试", "error");
   } finally {
     submitting.value = false;
   }
@@ -653,7 +649,6 @@ input.as-input:focus,
 .as-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .as-row { cursor: pointer; }
 .as-row:hover td { background: rgba(22, 163, 74, 0.04); }
-.mono { font-family: ui-monospace, monospace; font-size: 12px; }
 .as-empty { text-align: center; color: var(--ink-3, #9ca3af); padding: 32px 0; }
 .as-src {
   font-size: 12px;
@@ -672,14 +667,6 @@ input.as-input:focus,
 .as-err { color: #dc2626; font-size: 12px; margin-top: 2px; }
 .as-actions { white-space: nowrap; display: flex; gap: 6px; }
 .as-more { text-align: center; padding: 12px; }
-.as-toast {
-  background: rgba(22, 163, 74, 0.08);
-  color: #15803d;
-  border-radius: 10px;
-  padding: 10px 14px;
-  margin-bottom: 12px;
-  font-size: 13px;
-}
 .as-mask {
   position: fixed;
   inset: 0;

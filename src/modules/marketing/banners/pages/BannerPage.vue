@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessageBox } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api } from "../../../../api";
 import ImageUploadField from "../../../../components/ImageUploadField.vue";
 import ProductPickerField from "../../../../components/ProductPickerField.vue";
@@ -145,7 +146,7 @@ async function loadPicker(append = false) {
       : r.items;
     pickerTotal.value = r.total;
   } catch {
-    if (generation === pickerGeneration) ElMessage.error("在售商品加载失败");
+    if (generation === pickerGeneration) notify("在售商品加载失败", "error");
   } finally {
     if (generation === pickerGeneration) { pickerLoading.value = false; pickerMore.value = false; }
   }
@@ -173,9 +174,6 @@ const canDelete = computed(() => hasPerm("DELETE /admin/banners/:id"));
 let timer: number | undefined;
 function asBanner(row: unknown) {
   return row as Banner;
-}
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
 }
 let loadGeneration = 0;
 async function load() {

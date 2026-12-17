@@ -137,7 +137,7 @@ function toggleRow(id: string) {
           <div class="page-mode"><span>每页</span><ElSelect v-model="pageSize" aria-label="每页条数" @change="page = 1; load()"><ElOption v-for="size in PAGE_SIZES" :key="size" :label="`${size} 条`" :value="size" /></ElSelect></div>
           <div>
             <button :disabled="page === 1" @click="goto(page - 1)">←</button>
-            <template v-for="(p, i) in pageList" :key="`${i}-${p}`">
+            <template v-for="(p, _i) in pageList" :key="`${_i}-${p}`">
               <button
                 v-if="p !== '…'"
                 :class="{ active: p === page }"

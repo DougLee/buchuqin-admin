@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api } from "../../../../api";
 import {
   accountOrganizationId,
@@ -81,8 +81,6 @@ const canImport = computed(
   () =>
     !isPlatformCatalog.value && hasPerm("POST /admin/org-products/:id/import"),
 );
-const notify = (message: string, type: "success" | "error" = "success") =>
-  ElMessage({ message, type, showClose: true });
 const asProduct = (row: unknown) => row as Product;
 
 function resetForm(row?: Product) {

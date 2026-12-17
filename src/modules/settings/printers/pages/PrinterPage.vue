@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api } from "../../../../api";
 import AdminPageShell from "../../../../shared/ui/AdminPageShell.vue";
 import { effectiveCampusId, canWrite, hasPerm } from "../../../../session";
@@ -24,10 +24,6 @@ const gapOptions = Array.from({ length: 11 }, (_, value) => ({
   value,
   label: value ? `间隔 ${value} 秒` : "0 秒（连续出纸）",
 }));
-
-function notify(message: string, error = false) {
-  ElMessage({ message, type: error ? "error" : "success", showClose: true });
-}
 
 async function load() {
   loading.value = true;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessageBox } from "element-plus";
+import { notify } from "../../../../utils/feedback";
 import { api } from "../../../../api";
 import ImageUploadField from "../../../../components/ImageUploadField.vue";
 import { effectiveCampusId, hasPerm } from "../../../../session";
@@ -18,9 +19,6 @@ const editing = ref<WechatGroup | null>(null);
 const form = reactive({ buildingId: "", image: "" });
 const canSave = () => hasPerm("POST /admin/wechat-groups");
 const canDelete = () => hasPerm("DELETE /admin/wechat-groups/:id");
-function notify(message: string, type: "success" | "error" = "success") {
-  ElMessage({ message, type, showClose: true });
-}
 function asGroup(row: unknown) {
   return row as WechatGroup;
 }

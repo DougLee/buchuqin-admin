@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { ElMessage } from "element-plus";
 import { api } from "../api";
 import { isSuper, type RbacMe } from "../session";
 import type { AccountGrant, AdminAccount, Campus, RbacRole } from "../types";
 import { fmtDateTime } from "../utils/datetime";
+import { notify } from "../utils/feedback";
 import AdminPagination from "../shared/ui/AdminPagination.vue";
 
 /**
@@ -21,8 +21,6 @@ const keyword = ref("");
 const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
-const toast = ref("");
-const toastError = ref(false);
 /** 删除确认弹窗目标账号（道哥 2026-10-10：弃两击改统一弹窗） */
 const deleteTarget = ref<AdminAccount | null>(null);
 const deleteSaving = ref(false);
@@ -32,14 +30,6 @@ const deleteDialogOpen = computed({
     if (!open && !deleteSaving.value) deleteTarget.value = null;
   },
 });
-
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
-function notify(msg: string, error = false) {
-  toast.value = msg;
-  toastError.value = error;
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toast.value = ""), error ? 4200 : 2600);
-}
 
 /* ---------- 下拉数据：全量角色 + 组织 + 校区 ---------- */
 const roleOptions = ref<RbacRole[]>([]);
@@ -217,7 +207,7 @@ const requiresSingleCampus = computed(() =>
   selectedRoleCodes.value.some((code) => singleCampusRoleCodes.has(code)),
 );
 function showDrawerError(message: string) {
-  ElMessage({ message, type: "error", duration: 3500, showClose: true });
+  notify(message, "error");
 }
 /** 内置超管：不可编辑授权（后端通配全权限），下拉标「内置」 */
 function roleOptionLabel(r: RbacRole): string {
@@ -460,15 +450,6 @@ async function confirmDelete() {
           新建账号
         </ElButton>
       </div>
-    </div>
-
-    <div
-      v-if="toast"
-      class="toast"
-      :class="{ error: toastError }"
-      role="status"
-    >
-      {{ toast }}
     </div>
 
     <div class="data-panel">
@@ -1024,10 +1005,6 @@ async function confirmDelete() {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-.muted {
-  color: var(--muted);
-  font-size: 12px;
 }
 .drawer-sec {
   margin: 18px 0 8px;
