@@ -55,6 +55,7 @@ async function load() {
       {
         open: true,
         acceptMinutes: 60,
+        pickupMinutes: 45,
         buyerInterventionMinutes: 30,
         autoAssignMinutes: 0,
         urgentFee: 0,
@@ -67,6 +68,7 @@ async function load() {
     );
     s.open = s.open !== false;
     s.acceptMinutes = s.acceptMinutes ?? 60;
+    s.pickupMinutes = s.pickupMinutes ?? 45;
     s.buyerInterventionMinutes = s.buyerInterventionMinutes ?? 30;
     s.autoAssignMinutes = s.autoAssignMinutes ?? 0;
     s.urgentFee = s.urgentFee ?? 0;
@@ -189,8 +191,13 @@ async function save() {
     if (!validFields.length) { ElMessage.error(`站点「${st.name}」至少需要 1 个有效取件凭证字段`); return; }
   }
   const acceptMins = Math.max(5, Math.min(1440, Math.round(Number(s.acceptMinutes ?? 60))));
+  const pickupMins = Math.max(5, Math.min(10080, Math.round(Number(s.pickupMinutes ?? 45))));
   const buyerInterventionMins = Math.max(5, Math.min(1440, Math.round(Number(s.buyerInterventionMinutes ?? 30))));
   const autoAssignMins = Math.max(0, Math.min(1440, Math.round(Number(s.autoAssignMinutes ?? 0))));
+  if (pickupMins < buyerInterventionMins) {
+    ElMessage.error("「接单后取件超时自动退回」时间不能小于「接单未取件用户可介入」时间");
+    return;
+  }
   if (autoAssignMins > 0 && autoAssignMins >= acceptMins) {
     ElMessage.error("专职自动接单超时时间必须小于「无人接单自动关闭」时间");
     return;
@@ -218,6 +225,7 @@ async function save() {
         ...s,
         open: s.open !== false,
         acceptMinutes: acceptMins,
+        pickupMinutes: pickupMins,
         buyerInterventionMinutes: buyerInterventionMins,
         autoAssignMinutes: autoAssignMins,
         urgentFee: Math.max(0, Math.min(10000, Math.round(Number(s.urgentFee ?? 0)))),
@@ -282,6 +290,12 @@ watch(() => props.campus, load, { immediate: true });
             <ElFormItem label="接单未取件用户可介入（分钟）">
               <ElInputNumber v-model="settings.buyerInterventionMinutes" :min="5" :max="1440" :step="5" :precision="0" style="width: 180px" />
               <div class="ps-hint">默认 30 分钟；接单后超该时长仍未拍照取件，下单人可取消或强制退回大厅。</div>
+            </ElFormItem>
+          </ElCol>
+          <ElCol :xs="24" :sm="12" :lg="6">
+            <ElFormItem label="接单后取件超时自动退回（分钟）">
+              <ElInputNumber v-model="settings.pickupMinutes" :min="5" :max="10080" :step="5" :precision="0" style="width: 180px" />
+              <div class="ps-hint">默认 45 分钟；接单后超该时长仍未拍照取件，系统自动退回大厅（须不小于用户可介入时间）。</div>
             </ElFormItem>
           </ElCol>
           <ElCol :xs="24" :sm="12" :lg="6">
