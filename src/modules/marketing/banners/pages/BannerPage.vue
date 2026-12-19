@@ -52,6 +52,8 @@ const dayLinkPages = [
   /** IKR14X：商品详情为哨兵值——选中时展开选品器（ProductPickerField），
    *  拣定商品回填真实路径；哨兵不落库（保存时 linkUrl 已是真实路径） */
   { value: "PRODUCT_DETAIL", label: "商品详情（选商品）" },
+  { value: "pages/parcel/hall", label: "跑腿抢单大厅" },
+  { value: "pages/parcel/send", label: "跑腿发单页（新版）" },
   { value: "pages/coupons/index", label: "优惠券中心" },
   { value: "pages/orders/index", label: "我的订单" },
   { value: "pages/address/index", label: "寝室地址" },

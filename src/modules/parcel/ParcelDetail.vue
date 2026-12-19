@@ -157,6 +157,7 @@ const fields = computed(() => {
     ...(o.receiptCode ? [["收货码（仅超管可见）", o.receiptCode]] : []),
     ["取件预留", [o.pickupName, o.pickupPhone].filter(Boolean).join(" · ")],
     ["收货联系人", [o.contactName, o.contactPhone].filter(Boolean).join(" · ")],
+    ...(o.remark ? [["用户备注", o.remark] as [string, string]] : []),
     ["提交时间", fmtDateTime(o.createdAt)],
     ["接单时间", fmtDateTime(o.acceptedAt)],
     ["取件截止", fmtDateTime(o.pickupBy)],
