@@ -31,6 +31,7 @@ const eventName: Record<string, string> = {
   "pickup-timeout-release": "取件超时自动退回大厅",
   "buyer-timeout-release": "超时未取件买家强制退回大厅",
   "auto-assign": "大厅超时自动派给专职跑腿员",
+  "admin-assign": "管理员指派专职跑腿员",
   "pickup-overdue": "取件超时提醒",
   "auto-confirm": "满24小时自动确认收货",
   "admin-confirm": "运营核实收货",

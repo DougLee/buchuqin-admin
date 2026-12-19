@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
+import { ElMessage } from "element-plus";
 import AdminPagination from "../../shared/ui/AdminPagination.vue";
 import { fmtDateTime } from "../../utils/datetime";
 import { fenToYuan } from "../../utils/money";
-import { messageOf, modeName, parcel, sizeName, statusName } from "./api";
-import type { ParcelOrder, Page } from "./api";
+import { canParcel, messageOf, modeName, parcel, sizeName, statusName } from "./api";
+import type { DedicatedRunnerOption, Page, ParcelOrder } from "./api";
 import ParcelDetail from "./ParcelDetail.vue";
 
 const props = defineProps<{ campus: string }>();
@@ -38,10 +39,77 @@ const issue = ref("");
 const page = ref(1);
 const pageSize = ref(20);
 const rows = ref<ParcelOrder[]>([]);
+const dedicatedRunners = ref<DedicatedRunnerOption[]>([]);
 const total = ref(0);
 const loading = ref(true);
 const error = ref("");
 const selected = ref("");
+
+const canDispatch = computed(() => canParcel("POST", "orders/:id/action"));
+const assignTarget = ref<ParcelOrder | null>(null);
+const assignRunnerId = ref("");
+const assignReason = ref("");
+const assigning = ref(false);
+const assignError = ref("");
+
+const canAssignOrder = (o: ParcelOrder) => o.status === "waiting" || (o.status === "accepted" && !o.pickedAt);
+
+const sortedRunners = computed(() => {
+  const bId = assignTarget.value?.buildingId || "";
+  return [...dedicatedRunners.value].sort((a, b) => {
+    const aMatch = bId && a.buildingIds.includes(bId) ? 1 : 0;
+    const bMatch = bId && b.buildingIds.includes(bId) ? 1 : 0;
+    return bMatch - aMatch || a.activeCount - b.activeCount;
+  });
+});
+
+function runnerDisabledReason(r: DedicatedRunnerOption): string {
+  const o = assignTarget.value;
+  if (!o) return "";
+  if (r.userId === o.buyerId) return "下单人本人";
+  if (r.userId === o.runnerId) return "当前接单人";
+  return "";
+}
+
+function runnerOptionLabel(r: DedicatedRunnerOption): string {
+  const bId = assignTarget.value?.buildingId || "";
+  const genderText = r.gender === "male" ? "男" : r.gender === "female" ? "女" : "";
+  const match = bId && r.buildingIds.includes(bId) ? " · 负责本栋" : "";
+  const disabled = runnerDisabledReason(r);
+  return `${r.name}${r.phone ? ` (${r.phone})` : ""}${genderText ? ` · ${genderText}` : ""} · 在途 ${r.activeCount}/${r.maxLimit}${match}${disabled ? ` [${disabled}]` : ""}`;
+}
+
+function openAssign(order: ParcelOrder) {
+  assignTarget.value = order;
+  assignRunnerId.value = "";
+  assignReason.value = "";
+  assignError.value = "";
+}
+
+async function submitAssign() {
+  const order = assignTarget.value;
+  if (!order || assigning.value) return;
+  if (!assignRunnerId.value) {
+    assignError.value = "请选择要指派的专职跑腿员";
+    return;
+  }
+  assigning.value = true;
+  assignError.value = "";
+  try {
+    await parcel(props.campus, `orders/${encodeURIComponent(order.id)}/action`, {}, "POST", {
+      action: "assign-runner",
+      runnerId: assignRunnerId.value,
+      reason: assignReason.value.trim(),
+    });
+    ElMessage.success(order.status === "accepted" ? "已改派给专职跑腿员" : "已指派给专职跑腿员");
+    assignTarget.value = null;
+    await load();
+  } catch (e) {
+    assignError.value = messageOf(e);
+  } finally {
+    assigning.value = false;
+  }
+}
 
 const asOrder = (row: unknown) => row as ParcelOrder;
 let sequence = 0;
@@ -61,6 +129,7 @@ async function load() {
     if (seq === sequence) {
       rows.value = data.list;
       total.value = data.total;
+      if (Array.isArray(data.dedicatedRunners)) dedicatedRunners.value = data.dedicatedRunners;
     }
   } catch (e) {
     if (seq === sequence) error.value = messageOf(e);
@@ -146,9 +215,19 @@ watch([status, issue, search, page, pageSize], load, { immediate: true });
           <div class="po-sub">接单：{{ row.runnerName || row.custodianName || "待接单" }}</div>
         </template>
       </ElTableColumn>
-      <ElTableColumn label="操作" width="100" fixed="right">
+      <ElTableColumn label="操作" width="160" fixed="right">
         <template #default="{ row }">
-          <ElButton link type="primary" @click.stop="selected = row.id">查看详情</ElButton>
+          <div class="po-ops">
+            <ElButton
+              v-if="canDispatch && canAssignOrder(asOrder(row))"
+              link
+              type="success"
+              @click.stop="openAssign(asOrder(row))"
+            >
+              {{ asOrder(row).status === "accepted" ? "改派专职" : "指派专职" }}
+            </ElButton>
+            <ElButton link type="primary" @click.stop="selected = row.id">查看详情</ElButton>
+          </div>
         </template>
       </ElTableColumn>
     </ElTable>
@@ -168,6 +247,51 @@ watch([status, issue, search, page, pageSize], load, { immediate: true });
     @close="selected = ''"
     @changed="load"
   />
+
+  <ElDialog
+    :model-value="!!assignTarget"
+    :title="assignTarget?.status === 'accepted' ? '改派专职跑腿员' : '指派专职跑腿员'"
+    width="520px"
+    destroy-on-close
+    @close="assignTarget = null"
+  >
+    <template v-if="assignTarget">
+      <div class="po-assign-summary">
+        <div><strong>订单：</strong>{{ assignTarget.orderNo || assignTarget.id }}</div>
+        <div><strong>路线：</strong>{{ assignTarget.stationName }} → {{ assignTarget.buildingName }}（{{ modeName[assignTarget.mode] }} · {{ sizeName[assignTarget.size] }}）</div>
+        <div v-if="assignTarget.runnerName"><strong>当前接单人：</strong>{{ assignTarget.runnerName }}</div>
+      </div>
+      <ElAlert
+        v-if="!sortedRunners.length"
+        type="warning"
+        show-icon
+        :closable="false"
+        title="当前校区暂无已启用的专职跑腿员，请先前往「跑腿配置」添加并启用专职人员。"
+        style="margin-bottom: 14px"
+      />
+      <ElForm v-else label-position="top" :disabled="assigning" @submit.prevent="submitAssign">
+        <ElFormItem label="选择专职跑腿员" required>
+          <ElSelect v-model="assignRunnerId" filterable placeholder="请选择专职跑腿员" style="width: 100%">
+            <ElOption
+              v-for="r in sortedRunners"
+              :key="r.userId"
+              :label="runnerOptionLabel(r)"
+              :value="r.userId"
+              :disabled="!!runnerDisabledReason(r)"
+            />
+          </ElSelect>
+        </ElFormItem>
+        <ElFormItem label="派单备注（选填）">
+          <ElInput v-model.trim="assignReason" type="textarea" :rows="2" maxlength="200" placeholder="选填，如：高峰期手动调度 / 改派专职" />
+        </ElFormItem>
+      </ElForm>
+      <ElAlert v-if="assignError" :title="assignError" type="error" show-icon :closable="false" />
+    </template>
+    <template #footer>
+      <ElButton :disabled="assigning" @click="assignTarget = null">取消</ElButton>
+      <ElButton type="primary" :loading="assigning" :disabled="!sortedRunners.length" @click="submitAssign">确认指派</ElButton>
+    </template>
+  </ElDialog>
 </template>
 <style scoped>
 .po-tabs {
@@ -207,5 +331,19 @@ watch([status, issue, search, page, pageSize], load, { immediate: true });
   margin-top: 3px;
   font-size: 12px;
   color: var(--muted, #64748b);
+}
+.po-ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.po-assign-summary {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f8faf9;
+  border: 1px solid var(--line, #dce6df);
+  font-size: 13px;
+  line-height: 1.7;
 }
 </style>

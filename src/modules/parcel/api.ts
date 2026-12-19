@@ -73,9 +73,19 @@ export interface Config {
   buildings: { id: string; name: string; gender?: string }[];
   platformEditable: boolean;
 }
+export interface DedicatedRunnerOption {
+  userId: string;
+  name: string;
+  phone: string;
+  gender?: "" | "male" | "female";
+  buildingIds: string[];
+  activeCount: number;
+  maxLimit: number;
+}
 export interface Page<T> {
   list: T[];
   total: number;
+  dedicatedRunners?: DedicatedRunnerOption[];
 }
 export interface Event {
   id?: string;
@@ -135,6 +145,7 @@ export interface ParcelOrder {
   refunds?: { id: string; tradeId: string; amount: number; status: string; gatewayStatus?: string | null }[];
   postings?: { id: string; role: Party; payee: string; payeeName?: string; amount: number; reason: string; billId?: string }[];
   photos?: { id: string; stage: string }[];
+  dedicatedRunners?: DedicatedRunnerOption[];
   finance?: { review?: string; requestedRefund: number; campusCost: number; platformCost: number } | null;
 }
 export interface Coupon {
