@@ -32,6 +32,12 @@ const eventName: Record<string, string> = {
   "buyer-timeout-release": "超时未取件买家强制退回大厅",
   "auto-assign": "大厅超时自动派给专职跑腿员",
   "admin-assign": "管理员指派专职跑腿员",
+  "room-downgrade-suggest": "寝室单超时提示切换送到楼下",
+  "downgrade-downstairs": "买家切换送到楼下并自动退差额",
+  "surcharge-request": "跑腿员发起规格补差价",
+  "surcharge-paid": "买家补付规格差价",
+  "surcharge-reject": "买家拒绝加价申请",
+  "surcharge-cancel": "跑腿员撤回加价申请",
   "pickup-overdue": "取件超时提醒",
   "auto-confirm": "满24小时自动确认收货",
   "admin-confirm": "运营核实收货",
@@ -158,6 +164,15 @@ const fields = computed(() => {
     ["取件预留", [o.pickupName, o.pickupPhone].filter(Boolean).join(" · ")],
     ["收货联系人", [o.contactName, o.contactPhone].filter(Boolean).join(" · ")],
     ...(o.remark ? [["用户备注", o.remark] as [string, string]] : []),
+    ...(o.downgradedFromRoom ? [["配送变更", "由「送到寝室」切换为「送到楼下」（已自动退差额）"] as [string, string]] : []),
+    ...(o.surcharge
+      ? [
+          [
+            "规格加价",
+            `${o.surcharge.status === "paid" ? "已支付" : o.surcharge.status === "pending" ? "待支付" : o.surcharge.status === "rejected" ? "买家已拒绝" : "已撤回"} · ¥${fenToYuan(o.surcharge.amount || 0)}${o.surcharge.reason ? `（${o.surcharge.reason}）` : ""}`,
+          ] as [string, string],
+        ]
+      : []),
     ["提交时间", fmtDateTime(o.createdAt)],
     ["接单时间", fmtDateTime(o.acceptedAt)],
     ["取件截止", fmtDateTime(o.pickupBy)],

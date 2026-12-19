@@ -141,6 +141,8 @@ export interface ParcelOrder {
   pickupScreenshot?: string;
   pickupScreenshots?: string[];
   remark?: string;
+  downgradedFromRoom?: boolean;
+  surcharge?: { status?: string; amount?: number; reason?: string } | null;
   events?: Event[];
   trades?: { id: string; kind: string; amount: number; status: string; transactionId?: string | null; createdAt?: string }[];
   refunds?: { id: string; tradeId: string; amount: number; status: string; gatewayStatus?: string | null }[];
